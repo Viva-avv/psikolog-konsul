@@ -8,7 +8,7 @@ import { unauthorized } from '../../lib/errors';
 
 /** UU PDP right of access: everything stored about the user, decrypted, in one JSON document. */
 export async function exportData(req: Request, userId: string) {
-  const [user, consents, bookings, assessments, summaries, selfTests, moodEntries, relaxSessions, conversations, sentMessages] = await Promise.all([
+  const [user, consents, bookings, assessments, summaries, selfTests, moodEntries, relaxSessions, wardrobe, conversations, sentMessages] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { id: true, email: true, fullName: true, role: true, createdAt: true },
@@ -35,6 +35,7 @@ export async function exportData(req: Request, userId: string) {
     prisma.selfTestResult.findMany({ where: { userId } }),
     prisma.moodEntry.findMany({ where: { userId }, orderBy: { entryDate: 'asc' } }),
     prisma.relaxSession.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+    prisma.frogWardrobe.findUnique({ where: { userId } }),
     prisma.aiConversation.findMany({ where: { userId }, include: { messages: { orderBy: { createdAt: 'asc' } } } }),
     prisma.chatMessage.findMany({ where: { senderId: userId }, orderBy: { createdAt: 'asc' } }),
   ]);
@@ -66,6 +67,7 @@ export async function exportData(req: Request, userId: string) {
       ...decryptJson<object>(m.contentEnc),
     })),
     relaxSessions: relaxSessions.map((r) => ({ createdAt: r.createdAt, ...decryptJson<object>(r.contentEnc) })),
+    frogWardrobe: wardrobe,
     aiConversations: conversations.map((c) => ({
       id: c.id,
       status: c.status,
@@ -109,6 +111,7 @@ export async function deleteAccount(req: Request, userId: string, password: stri
     await tx.selfTestResult.deleteMany({ where: { userId } });
     await tx.moodEntry.deleteMany({ where: { userId } });
     await tx.relaxSession.deleteMany({ where: { userId } });
+    await tx.frogWardrobe.deleteMany({ where: { userId } });
     await tx.chatMessage.deleteMany({ where: { senderId: userId } });
     await tx.refreshToken.deleteMany({ where: { userId } });
     await tx.consent.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });

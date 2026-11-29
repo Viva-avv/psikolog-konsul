@@ -121,7 +121,10 @@ export function MoodCheckIn({ date, onDateChange, reloadKey, onSaved }: Props) {
         method: 'PUT',
         body: { mood, emotions, factors, note },
       });
-      setSaved(exists ? 'Catatan diperbarui.' : 'Catatan tersimpan. Terima kasih sudah meluangkan waktu untuk dirimu.');
+      const base = exists ? 'Catatan diperbarui.' : 'Catatan tersimpan. Terima kasih sudah meluangkan waktu untuk dirimu.';
+      // A reward line would feel out of place next to crisis resources.
+      const seeds = r.seedsEarned > 0 && !r.crisis ? ` Kamu mendapat ${r.seedsEarned} biji teratai untuk Kodo 🌱` : '';
+      setSaved(base + seeds);
       setExists(true);
       setCrisis(r.crisis ?? null);
       onSaved();

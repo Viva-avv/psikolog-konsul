@@ -13,6 +13,7 @@ import { guardedCompletion } from '../ai/chat.service';
 import { JOURNAL_REFLECTION_PROMPT, MOOD_INSIGHT_PROMPT } from '../ai/prompts';
 import type { Emotion, EntryInput, Factor, Range } from './mood.schema';
 import type { RelaxContent } from '../games/games.schema';
+import { rewardHabits } from '../games/rewards';
 import {
   addDays,
   currentStreak,
@@ -125,8 +126,11 @@ export async function saveEntry(req: Request, userId: string, date: string, inpu
   });
   if (risk.isCrisis) await recordIncident(userId, 'JOURNAL', risk);
   await audit(req, { action: existing ? 'mood.update' : 'mood.create', entityType: 'MoodEntry', entityId: row.id });
+  // Writing a journal or noting gratitude ("jurnal syukur") earns the journal reward on top of the check-in.
+  const journaled = Boolean(note) || next.emotions.includes('bersyukur');
+  const seedsEarned = await rewardHabits(userId, journaled ? ['checkIn', 'journal'] : ['checkIn']);
 
-  return { entry: present(row, stored), ...(risk.isCrisis && { crisis: CRISIS_RESOURCES }) };
+  return { entry: present(row, stored), seedsEarned, ...(risk.isCrisis && { crisis: CRISIS_RESOURCES }) };
 }
 
 export async function deleteEntry(req: Request, userId: string, date: string) {

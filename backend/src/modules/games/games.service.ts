@@ -4,6 +4,7 @@ import { encryptJson } from '../../lib/crypto';
 import { audit } from '../../lib/audit';
 import { requireConsent } from '../consents/consents.service';
 import { habitProgress, supportNeeded } from '../mood/mood.service';
+import { rewardHabits } from './rewards';
 import type { SessionInput } from './games.schema';
 
 /** Stored with the journal consent because the before/after checks are mood data. */
@@ -14,7 +15,7 @@ export async function recordSession(req: Request, userId: string, input: Session
     select: { id: true, createdAt: true },
   });
   await audit(req, { action: 'relax.session', entityType: 'RelaxSession', entityId: row.id });
-  return row;
+  return { ...row, seedsEarned: await rewardHabits(userId, ['relax']) };
 }
 
 /** Cumulative healthy-habit counts that unlock pond frogs (never streaks), plus the gentle support flag. */

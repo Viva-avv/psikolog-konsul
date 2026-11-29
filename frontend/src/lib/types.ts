@@ -268,6 +268,8 @@ export interface MoodSummary {
 
 export interface MoodSaveResult {
   entry: MoodEntry;
+  /** Lotus seeds for "Dandani Kodo" (0 when today's reward was already given). */
+  seedsEarned: number;
   crisis?: CrisisInfo;
 }
 

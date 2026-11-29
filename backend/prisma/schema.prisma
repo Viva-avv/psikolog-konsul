@@ -158,6 +158,7 @@ model User {
   selfTestResults     SelfTestResult[]
   moodEntries         MoodEntry[]
   relaxSessions       RelaxSession[]
+  frogWardrobe        FrogWardrobe?
   chatMessages        ChatMessage[]
   crisisIncidents     CrisisIncident[]      @relation("IncidentUser")
   handledIncidents    CrisisIncident[]      @relation("IncidentHandler")
@@ -406,6 +407,27 @@ model RelaxSession {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// "Dandani Kodo" dress-up game: cosmetic state only (lotus-seed balance, acquired item codes, saved outfit).
+// The *RewardOn dates only remember whether today's habit reward was already given (no streaks). Revoking the
+// STORE_JOURNAL consent overwrites them with the revoke day, since they reveal check-in days.
+model FrogWardrobe {
+  userId          String    @id @db.Uuid
+  seeds           Int       @default(0)
+  /// Acquired item codes; starter items are owned implicitly (see games/wardrobe.catalog.ts).
+  items           String[]  @default([])
+  outfit          Json
+  giftOn          DateTime? @db.Date
+  checkInRewardOn DateTime? @db.Date
+  journalRewardOn DateTime? @db.Date
+  relaxRewardOn   DateTime? @db.Date
+  relaxRewards    Int       @default(0)
+  lastVisitOn     DateTime? @db.Date
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model AssessmentSummary {

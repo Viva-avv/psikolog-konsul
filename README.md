@@ -21,7 +21,7 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 | Peran | Fitur |
 |---|---|
 | **Pengunjung** (tanpa akun) | Tes mandiri *Temukan Dirimu*, cari & lihat profil psikolog |
-| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, *Pantau Suasana Hati* (check-in harian, dashboard tren, jurnal + refleksi AI), *Ruang Main Katak* (4 game relaksasi singkat dengan cek suasana hati sebelum/sesudah), booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data |
+| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, *Pantau Suasana Hati* (check-in harian, dashboard tren, jurnal + refleksi AI), *Ruang Main Katak* (4 game relaksasi singkat dengan cek suasana hati sebelum/sesudah, plus game *Dandani Kodo* dengan item dari kebiasaan sehat), booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data |
 | **Psikolog** | Profil & spesialisasi, unggah STR/SIPP, atur slot jadwal, daftar sesi, lihat ringkasan pra-asesmen (jika dibagikan), catatan sesi terenkripsi, ruang sesi |
 | **Admin** | Ringkasan laporan, kelola pengguna (tangguhkan/aktifkan), verifikasi psikolog, log insiden krisis (tanpa isi percakapan), antrean refund, audit log |
 
@@ -60,6 +60,24 @@ Definisi tes ada di `backend/src/modules/discover/tests/`; menambah tes cukup de
 - Sebelum dan sesudah bermain pengguna memilih suasana hati (stiker katak, boleh dilewati); perubahannya tampil di kartu *Efek game relaksasi* pada dashboard suasana hati. Sesi disimpan terenkripsi di `RelaxSession` di bawah consent `STORE_JOURNAL`; tanpa consent game tetap bisa dimainkan dan hasil bisa disimpan belakangan dengan satu klik.
 - Koleksi 8 katak kolam terbuka dari jumlah **kumulatif** kebiasaan sehat (check-in, jurnal, emosi "Bersyukur", sesi relaksasi), tidak memakai streak sehingga tidak ada yang hilang.
 - Tombol *Selesai* selalu terlihat (bilah lengket), pengingat lembut di menit 1 dan 3, suara alam (air & jangkrik, Web Audio tanpa berkas audio) bisa dimatikan dan diingat per perangkat. Animasi mengikuti `prefers-reduced-motion`.
+
+**Dandani Kodo (`/games/dandani-kodo`):** game mendandani katak Kodo, tanpa timer dan tanpa target.
+
+| Kategori | Item (★ = dimiliki sejak awal) |
+|---|---|
+| Warna katak | ★ 5 warna stiker mood (lavender, biru, kuning, hijau, merah muda) + *Ikuti mood hari ini*; mint, persik, lilac |
+| Wajah (maks. 3) | ★ pipi merona, bintik pipi, stiker bintang, stiker hati, eyeshadow pastel, bulu mata lentik |
+| Baju | ★ kaus garis, cardigan pastel, piyama bintang, jas hujan kuning, gaun merah muda |
+| Topi | ★ daun teratai, beanie, topi jerami, topi jamur, mahkota bunga |
+| Aksesori (maks. 3) | ★ pita, bunga, kupu-kupu, kacamata bulat, syal, kalung mutiara |
+| Latar | ★ kolam teratai, tanaman ilalang, lentera, bangku kayu; tema VIP Taman Sakura & Malam Kunang-kunang (**pratinjau saja**, belum dijual) |
+
+- **Biji teratai** hanya didapat dari kebiasaan sehat ringan, maksimal sekali per hari kalender Asia/Jakarta: check-in suasana hati (+5), jurnal atau memilih "Bersyukur" (+3), sesi game relaksasi (+3, maks. 2×/hari); pengguna baru mendapat 15. Hadiah harian pasti: satu item kecil gratis (dipilih deterministik per pengguna per hari), atau +4 biji bila semua item kecil sudah dimiliki. Tidak ada streak, tidak ada yang hilang, dan Kodo tidak pernah "sedih" karena pengguna absen; setelah ≥ 3 hari pergi pengguna disambut hangat.
+- Item yang belum dimiliki bisa dicoba dulu; menukar biji selalu butuh konfirmasi kedua yang menyebut harga & sisa biji. Biji tidak bisa dibeli dengan uang dan tidak ada pembelian dalam aplikasi.
+- Ekspresi Kodo mengikuti check-in hari ini (seperti stiker mood); tanpa check-in Kodo tampil tenang. Ada saran dandanan sesuai suasana hati dan kalimat lembut yang tidak menilai penampilan.
+- *Mode foto* menyimpan/membagikan PNG 1080×1080 (Web Share API bila didukung). Ekspresi mood **tidak** ikut di foto kecuali pengguna mencentangnya.
+- Data di `FrogWardrobe` (bukan data kesehatan): saldo biji, kode item yang dimiliki, dan dandanan sebagai JSON (`{ body, face, outfit, hat, accessories, scene, theme }`). Server memvalidasi kepemilikan, slot, dan VIP (`games/wardrobe.catalog.ts`); hadiah & penukaran memakai update bersyarat yang atomik. Mencabut `STORE_JOURNAL` mengganti tanggal hadiah kebiasaan dengan tanggal pencabutan (biji & item tetap, dan hadiah kebiasaan tidak bisa diulang di hari yang sama); data ikut diunduh dan dihapus bersama akun.
+- Seni berlapis: tiap layer berukuran sama dan ditumpuk dengan `position: absolute`, memakai koordinat panggung `viewBox="-40 -62 200 200"` (tubuh Kodo di 0..120 × 0..100). PNG di `frontend/public/dandan/` adalah render 800×800 px dari kotak itu; item lain digambar sebagai SVG di `frontend/src/components/dandan/art.tsx`. Baju dipotong mengikuti siluet tubuh, lalu garis tubuh & tangan digambar ulang di atasnya.
 
 ## Arsitektur
 
@@ -204,7 +222,7 @@ cd ../frontend
 npm run build       # type-check + build Next.js
 ```
 
-Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, statistik & tanggal jurnal suasana hati (zona Asia/Jakarta, hari beruntun, ajakan dukungan), consent/validasi/krisis jurnal (isi jurnal terenkripsi dan tidak masuk log insiden), sesi game relaksasi (consent, validasi, terenkripsi, efek sebelum/sesudah, ajakan dukungan saat sering "Sangat buruk", progres koleksi katak), signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), dan penolakan webhook palsu.
+Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, statistik & tanggal jurnal suasana hati (zona Asia/Jakarta, hari beruntun, ajakan dukungan), consent/validasi/krisis jurnal (isi jurnal terenkripsi dan tidak masuk log insiden), sesi game relaksasi (consent, validasi, terenkripsi, efek sebelum/sesudah, ajakan dukungan saat sering "Sangat buruk", progres koleksi katak), Dandani Kodo (biji teratai sekali per hari tanpa menggagalkan check-in, hadiah harian, penukaran hanya untuk item terjangkau non-VIP, validasi dandanan & kepemilikan), signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), dan penolakan webhook palsu.
 
 Belum otomatis (uji manual): integrasi nyata Ollama/Claude/Daily/Midtrans dan alur end-to-end dengan database.
 

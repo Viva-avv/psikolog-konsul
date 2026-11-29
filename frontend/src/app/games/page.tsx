@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { Kodo } from '@/components/Kodo';
 import { RequireRole } from '@/components/RequireRole';
 import { SupportCard } from '@/components/SupportCard';
+import { DressedFrog } from '@/components/dandan/DressedFrog';
 import { RelaxDisclaimer } from '@/components/games/RelaxDisclaimer';
 import { api } from '@/lib/api';
+import type { Outfit } from '@/lib/dandan';
 import { FROG_PALETTE, GAMES, type GameOverview, type GameSlug } from '@/lib/games';
 
 const GAME_FROG: Record<GameSlug, keyof typeof FROG_PALETTE> = {
@@ -14,6 +16,16 @@ const GAME_FROG: Record<GameSlug, keyof typeof FROG_PALETTE> = {
   'rawat-kolam': 'hijau',
   'cari-katak': 'kuning',
   'warnai-katak': 'pink',
+};
+
+const PREVIEW_OUTFIT: Outfit = {
+  body: 'hijau',
+  face: ['blush'],
+  outfit: 'cardigan',
+  hat: 'straw',
+  accessories: ['butterfly'],
+  scene: ['pond'],
+  theme: null,
 };
 
 function GamesHub() {
@@ -51,6 +63,25 @@ function GamesHub() {
 
       <RelaxDisclaimer />
       {overview?.support && <SupportCard title="Sepertinya akhir-akhir ini terasa berat." />}
+
+      <Link
+        href="/games/dandani-kodo"
+        className="group flex items-center gap-4 rounded-[28px] border border-white/70 bg-linear-to-r from-blush via-cream to-butter p-4 shadow-sm transition duration-300 ease-out hover:-translate-y-1 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:gap-6 sm:p-5"
+      >
+        <DressedFrog outfit={PREVIEW_OUTFIT} mood={null} className="w-24 shrink-0 rounded-2xl sm:w-32" />
+        <span className="flex flex-1 flex-col">
+          <span className="mb-1 self-start rounded-full bg-white/80 px-2.5 py-0.5 text-xs font-bold text-teal-800">Baru</span>
+          <span className="text-base font-extrabold text-slate-900">Dandani Kodo</span>
+          <span className="mt-1 text-sm text-slate-700">
+            Pilih warna, baju, topi, dan aksesori untuk Kodo. Item dibuka dengan biji teratai dari kebiasaan kecil seperti
+            check-in suasana hati, jurnal syukur, atau satu sesi napas.
+          </span>
+          <span className="mt-2 text-xs font-semibold text-slate-700">Tanpa streak, tanpa hukuman, ada hadiah kecil setiap hari.</span>
+        </span>
+        <span aria-hidden className="self-end text-lg text-slate-700 transition-transform duration-300 group-hover:translate-x-1">
+          →
+        </span>
+      </Link>
 
       <nav aria-label="Daftar game" className="grid gap-4 sm:grid-cols-2">
         {GAMES.map((g) => (

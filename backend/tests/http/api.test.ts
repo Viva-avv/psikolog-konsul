@@ -5,8 +5,24 @@ import type { Role, UserStatus } from '@prisma/client';
 // HTTP-level tests with the database mocked out, so they run without PostgreSQL.
 const db = vi.hoisted(() => {
   const users = new Map<string, { id: string; role: Role; status: UserStatus }>();
+  const wardrobeRow = (extra: object = {}) => ({
+    userId: 'u',
+    seeds: 15,
+    items: [] as string[],
+    outfit: { body: 'mood', face: ['blush'], outfit: null, hat: 'lotus', accessories: [], scene: ['pond'], theme: null },
+    giftOn: null as Date | null,
+    checkInRewardOn: null,
+    journalRewardOn: null,
+    relaxRewardOn: null,
+    relaxRewards: 0,
+    lastVisitOn: null as Date | null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...extra,
+  });
   return {
     users,
+    wardrobeRow,
     prisma: {
       user: {
         findUnique: vi.fn(async ({ where }: { where: { id?: string } }) => (where.id ? users.get(where.id) ?? null : null)),
@@ -31,6 +47,12 @@ const db = vi.hoisted(() => {
         create: vi.fn(async () => ({ id: 's1', createdAt: new Date() })),
         findMany: vi.fn(async () => [] as unknown[]),
         count: vi.fn(async () => 0),
+      },
+      frogWardrobe: {
+        upsert: vi.fn(async () => wardrobeRow()),
+        update: vi.fn(async () => wardrobeRow()),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => wardrobeRow()),
       },
       psychologistProfile: { findMany: vi.fn(async () => []) },
       auditLog: { create: vi.fn(async () => ({})) },
@@ -64,6 +86,10 @@ beforeEach(() => {
   db.prisma.relaxSession.create.mockClear();
   db.prisma.relaxSession.findMany.mockReset().mockResolvedValue([]);
   db.prisma.relaxSession.count.mockReset().mockResolvedValue(0);
+  db.prisma.frogWardrobe.upsert.mockReset().mockResolvedValue(db.wardrobeRow());
+  db.prisma.frogWardrobe.update.mockReset().mockResolvedValue(db.wardrobeRow());
+  db.prisma.frogWardrobe.updateMany.mockReset().mockResolvedValue({ count: 1 });
+  db.prisma.frogWardrobe.findUniqueOrThrow.mockReset().mockResolvedValue(db.wardrobeRow());
 });
 
 describe('authentication & RBAC', () => {
@@ -239,6 +265,21 @@ describe('mood journal', () => {
     expect(db.prisma.moodEntry.upsert).not.toHaveBeenCalled();
   });
 
+  it('earns lotus seeds for the check-in and journal once a day, without ever failing the save', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    const auth = tokenFor('u30', 'USER');
+    // Choosing "Bersyukur" counts as a gratitude journal.
+    expect((await save(auth, today, { mood: 4, emotions: ['bersyukur'] })).body.seedsEarned).toBe(8);
+
+    db.prisma.frogWardrobe.updateMany.mockResolvedValue({ count: 0 });
+    expect((await save(auth, today, { mood: 4, note: 'lagi' })).body.seedsEarned).toBe(0);
+
+    db.prisma.frogWardrobe.upsert.mockRejectedValue(new Error('db down'));
+    const res = await save(auth, today, { mood: 4 });
+    expect(res.status).toBe(200);
+    expect(res.body.seedsEarned).toBe(0);
+  });
+
   it('stores the journal encrypted and shows crisis resources when it mentions self-harm', async () => {
     db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
     const res = await save(tokenFor('u12', 'USER'), today, { mood: 1, emotions: ['sedih'], note: 'aku pengen bunuh diri' });
@@ -299,6 +340,7 @@ describe('relaxation games', () => {
 
     const res = await session(auth, { game: 'warnai-katak', durationSec: 60 });
     expect(res.status).toBe(201);
+    expect(res.body.seedsEarned).toBe(3);
     expect(JSON.stringify(db.prisma.relaxSession.create.mock.calls[0])).not.toContain('warnai');
   });
 
@@ -321,6 +363,72 @@ describe('relaxation games', () => {
     const res = await request(app).get('/api/v1/games/overview').set('Authorization', tokenFor('u16', 'USER'));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ progress: { checkIns: 3, notes: 2, gratitude: 2, sessions: 2 }, support: false });
+  });
+});
+
+describe('Dandani Kodo wardrobe', () => {
+  const day = (offset: number) => new Date(`${addDays(localDate(), offset)}T00:00:00Z`);
+
+  it("starts with starter items, keeps VIP themes preview-only, and reads today's mood", async () => {
+    db.prisma.moodEntry.findUnique.mockResolvedValue({ contentEnc: encryptJson({ mood: 2 }) });
+    const res = await request(app).get('/api/v1/games/wardrobe').set('Authorization', tokenFor('u40', 'USER'));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ seeds: 15, todayMood: 2, firstVisit: true, welcomeBack: false });
+    expect(res.body.owned).toEqual(expect.arrayContaining(['hijau', 'blush', 'tee', 'lotus', 'bow', 'pond']));
+    expect(res.body.owned).not.toContain('sakura');
+    expect(res.body.catalog).toContainEqual(expect.objectContaining({ code: 'sakura', vip: true }));
+  });
+
+  it('welcomes the user back warmly after a few days away', async () => {
+    db.prisma.frogWardrobe.upsert.mockResolvedValue(db.wardrobeRow({ lastVisitOn: day(-5) }));
+    const res = await request(app).get('/api/v1/games/wardrobe').set('Authorization', tokenFor('u41', 'USER'));
+    expect(res.body).toMatchObject({ firstVisit: false, welcomeBack: true, seeds: 15 });
+  });
+
+  it('exchanges seeds only for affordable, non-VIP items the user does not own yet', async () => {
+    const auth = tokenFor('u42', 'USER');
+    const buy = (item: string) =>
+      request(app).post('/api/v1/games/wardrobe/purchase').set('Authorization', auth).send({ item });
+
+    expect((await buy('sakura')).body.error.code).toBe('VIP_PREVIEW');
+    expect((await buy('tidak-ada')).status).toBe(404);
+    expect((await buy('lotus')).status).toBe(409);
+    expect(db.prisma.frogWardrobe.updateMany).not.toHaveBeenCalled();
+
+    db.prisma.frogWardrobe.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect((await buy('straw')).body.error.code).toBe('NOT_ENOUGH_SEEDS');
+
+    db.prisma.frogWardrobe.findUniqueOrThrow.mockResolvedValue(db.wardrobeRow({ seeds: 5, items: ['straw'] }));
+    const ok = await buy('straw');
+    expect(ok.status).toBe(200);
+    expect(ok.body.seeds).toBe(5);
+    expect(ok.body.owned).toContain('straw');
+  });
+
+  it('saves only outfits made of owned items in the right slots', async () => {
+    const auth = tokenFor('u43', 'USER');
+    const put = (body: object) => request(app).put('/api/v1/games/wardrobe/outfit').set('Authorization', auth).send(body);
+
+    const unowned = await put({ body: 'mood', hat: 'straw' });
+    expect(unowned.status).toBe(400);
+    expect(unowned.body.error.code).toBe('INVALID_OUTFIT');
+    expect((await put({ body: 'hijau', face: ['blush', 'freckles', 'lashes', 'eyeshadow'] })).status).toBe(400);
+    expect(db.prisma.frogWardrobe.update).not.toHaveBeenCalled();
+
+    expect((await put({ body: 'hijau', hat: 'lotus', outfit: 'tee' })).status).toBe(200);
+  });
+
+  it('gives exactly one daily gift per day', async () => {
+    const auth = tokenFor('u44', 'USER');
+    const claim = () => request(app).post('/api/v1/games/wardrobe/gift').set('Authorization', auth);
+
+    const first = await claim();
+    expect(first.status).toBe(200);
+    expect(first.body.gift.type).toBe('item');
+
+    db.prisma.frogWardrobe.upsert.mockResolvedValue(db.wardrobeRow({ giftOn: day(0) }));
+    expect((await claim()).status).toBe(409);
   });
 });
 

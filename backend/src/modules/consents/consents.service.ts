@@ -4,6 +4,8 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { audit } from '../../lib/audit';
 import { AppError } from '../../lib/errors';
+import { localDate, toDbDate } from '../mood/mood.stats';
+import { MAX_RELAX_REWARDS_PER_DAY } from '../games/wardrobe.catalog';
 
 export const USER_MANAGED_CONSENTS = ['AI_PROCESSING', 'STORE_AI_CHAT', 'STORE_ASSESSMENT', 'STORE_JOURNAL'] as const;
 export type UserManagedConsent = (typeof USER_MANAGED_CONSENTS)[number];
@@ -59,6 +61,18 @@ export async function revoke(req: Request, userId: string, type: UserManagedCons
     if (type === 'STORE_JOURNAL') {
       await tx.moodEntry.deleteMany({ where: { userId } });
       await tx.relaxSession.deleteMany({ where: { userId } });
+      // Kodo's seeds and items stay (no penalty). The reward dates reveal check-in days, so they are overwritten
+      // with the revoke day (already known from Consent.revokedAt), which also stops same-day re-earning.
+      const today = toDbDate(localDate());
+      await tx.frogWardrobe.updateMany({
+        where: { userId },
+        data: {
+          checkInRewardOn: today,
+          journalRewardOn: today,
+          relaxRewardOn: today,
+          relaxRewards: MAX_RELAX_REWARDS_PER_DAY,
+        },
+      });
     }
   });
   await audit(req, { action: 'consent.revoke', metadata: { type } });

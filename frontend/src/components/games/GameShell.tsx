@@ -40,6 +40,7 @@ export function GameShell({ game, children }: { game: GameInfo; children: (ctx: 
   const [round, setRound] = useState(0);
   const [overview, setOverview] = useState<GameOverview | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [seedsEarned, setSeedsEarned] = useState(0);
   const startedAt = useRef(0);
   const duration = useRef(0);
 
@@ -79,10 +80,11 @@ export function GameShell({ game, children }: { game: GameInfo; children: (ctx: 
   async function save(moodAfter: number | null) {
     setSaveState('saving');
     try {
-      await api('/games/sessions', {
+      const r = await api<{ seedsEarned: number }>('/games/sessions', {
         method: 'POST',
         body: { game: game.slug, moodBefore: before, moodAfter, durationSec: Math.min(duration.current, 3600) },
       });
+      setSeedsEarned(r.seedsEarned);
       setSaveState('saved');
       loadOverview();
     } catch {
@@ -103,6 +105,7 @@ export function GameShell({ game, children }: { game: GameInfo; children: (ctx: 
     setBefore(null);
     setAfter(null);
     setSaveState('idle');
+    setSeedsEarned(0);
     setPhase('before');
   }
 
@@ -201,7 +204,7 @@ export function GameShell({ game, children }: { game: GameInfo; children: (ctx: 
           )}
           <p className="text-slate-700">{changeMessage(before, after)}</p>
 
-          <SaveStatus state={saveState} consented={has('STORE_JOURNAL')} onSave={async () => {
+          <SaveStatus state={saveState} consented={has('STORE_JOURNAL')} seedsEarned={seedsEarned} onSave={async () => {
             try {
               await grant('STORE_JOURNAL');
             } catch {
@@ -234,10 +237,34 @@ export function GameShell({ game, children }: { game: GameInfo; children: (ctx: 
   );
 }
 
-function SaveStatus({ state, consented, onSave }: { state: SaveState; consented: boolean; onSave: () => Promise<void> }) {
+function SaveStatus({
+  state,
+  consented,
+  seedsEarned,
+  onSave,
+}: {
+  state: SaveState;
+  consented: boolean;
+  seedsEarned: number;
+  onSave: () => Promise<void>;
+}) {
   const [busy, setBusy] = useState(false);
   if (state === 'saved') {
-    return <p className="text-sm text-teal-700">Tersimpan di dashboard suasana hati (terenkripsi).</p>;
+    return (
+      <p className="text-sm text-teal-700">
+        Tersimpan di dashboard suasana hati (terenkripsi).
+        {seedsEarned > 0 && (
+          <>
+            {' '}
+            Kamu mendapat {seedsEarned} biji teratai untuk{' '}
+            <Link href="/games/dandani-kodo" className="font-semibold underline">
+              Dandani Kodo
+            </Link>{' '}
+            🌱
+          </>
+        )}
+      </p>
+    );
   }
   if (state === 'saving') return <p className="text-sm text-slate-500">Menyimpan...</p>;
   if (state === 'too-short') return <p className="text-sm text-slate-500">Sesi terlalu singkat untuk dicatat.</p>;
