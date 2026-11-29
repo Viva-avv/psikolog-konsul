@@ -13,13 +13,13 @@ const LINKS = [
 export function PsychologistNav() {
   const pathname = usePathname();
   return (
-    <nav className="mb-6 flex gap-2 border-b border-slate-200 text-sm">
+    <nav className="mb-6 flex flex-wrap gap-2 text-sm font-semibold">
       {LINKS.map((l) => (
         <Link
           key={l.href}
           href={l.href}
-          className={`-mb-px border-b-2 px-3 py-2 ${
-            pathname === l.href ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-600 hover:text-slate-900'
+          className={`rounded-full px-4 py-1.5 transition ${
+            pathname === l.href ? 'bg-sage text-slate-900' : 'bg-white/70 text-slate-600 hover:bg-mint hover:text-slate-900'
           }`}
         >
           {l.label}

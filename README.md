@@ -21,7 +21,7 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 | Peran | Fitur |
 |---|---|
 | **Pengunjung** (tanpa akun) | Tes mandiri *Temukan Dirimu*, cari & lihat profil psikolog |
-| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data |
+| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, *Pantau Suasana Hati* (check-in harian, dashboard tren, jurnal + refleksi AI), *Ruang Main Katak* (4 game relaksasi singkat dengan cek suasana hati sebelum/sesudah), booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data |
 | **Psikolog** | Profil & spesialisasi, unggah STR/SIPP, atur slot jadwal, daftar sesi, lihat ringkasan pra-asesmen (jika dibagikan), catatan sesi terenkripsi, ruang sesi |
 | **Admin** | Ringkasan laporan, kelola pengguna (tangguhkan/aktifkan), verifikasi psikolog, log insiden krisis (tanpa isi percakapan), antrean refund, audit log |
 
@@ -38,6 +38,28 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 | Bahasa cinta | 20 pasangan pilihan | Terinspirasi konsep Gary Chapman; butir orisinal, **bukan** kuis resmi |
 
 Definisi tes ada di `backend/src/modules/discover/tests/`; menambah tes cukup dengan file definisi baru + nilai enum `SelfTestType` di Prisma.
+
+**Pantau Suasana Hati (`/mood`):** check-in harian (satu catatan per hari kalender Asia/Jakarta, bisa diisi/diubah hingga 30 hari ke belakang) berisi skala suasana hati 1–5, emosi, faktor yang memengaruhi, dan jurnal bebas. Membutuhkan consent `STORE_JOURNAL`; seluruh isi catatan (termasuk skor) disimpan terenkripsi, hanya tanggal yang plaintext.
+
+| Bagian | Keterangan |
+|---|---|
+| Dashboard | Rentang 7/30/90 hari: rata-rata & perbandingan periode sebelumnya, hari beruntun, grafik tren (SVG), sebaran, rata-rata per hari dalam seminggu, emosi tersering, faktor beserta rata-rata suasana hati. Statistik dihitung di server (`mood.stats.ts`) |
+| Refleksi AI per jurnal | Teks jurnal melewati deteksi krisis dua lapis yang sama dengan chat (kata kunci → classifier) sebelum model menulis refleksi; hasil disimpan terenkripsi dan otomatis dihapus bila catatan diubah |
+| Ringkasan pola AI | AI hanya menerima statistik (bukan isi jurnal); minimal 3 catatan pada rentang |
+| Keselamatan | Kata kunci krisis dicek saat menyimpan (tanpa AI). Catatan yang ditandai krisis menampilkan panel krisis, mencatat insiden `JOURNAL` tanpa isi jurnal, dan menggantikan fitur AI untuk rentang tersebut. Rata-rata ≤ 2 selama 7 hari terakhir (≥ 3 catatan), atau memilih "Sangat buruk" ≥ 3 kali dalam 7 hari (check-in + cek suasana hati game), memunculkan ajakan bicara dengan psikolog |
+
+**Ruang Main Katak (`/games`):** game relaksasi 1–3 menit dengan maskot katak Kodo dalam berbagai warna pastel. Ini **alat relaksasi, bukan terapi**.
+
+| Game | Cara main | Manfaat |
+|---|---|---|
+| Katak Napas Tenang (direkomendasikan) | Tahan layar (atau Spasi) saat tarik napas 4 dtk + tahan 4 dtk, lepas saat embuskan 6 dtk; tiap siklus menambah gelembung pastel. Ada mode otomatis tanpa menahan layar | Napas lambat menenangkan tubuh saat cemas |
+| Rawat Kolam Katak | Beri makan, elus katak, siram teratai hingga mekar; katak koleksi datang satu per satu | Rutinitas ringan dan rasa pencapaian kecil |
+| Cari Katak Sembunyi | Ketuk daun untuk menemukan katak yang memberi kalimat penyemangat atau fakta lucu; tanpa timer dan tanpa kalah | Mengalihkan fokus dari pikiran berulang (mindfulness) |
+| Warnai Katak | Pilih warna pastel lalu ketuk bagian gambar | Aktivitas kreatif tanpa target |
+
+- Sebelum dan sesudah bermain pengguna memilih suasana hati (stiker katak, boleh dilewati); perubahannya tampil di kartu *Efek game relaksasi* pada dashboard suasana hati. Sesi disimpan terenkripsi di `RelaxSession` di bawah consent `STORE_JOURNAL`; tanpa consent game tetap bisa dimainkan dan hasil bisa disimpan belakangan dengan satu klik.
+- Koleksi 8 katak kolam terbuka dari jumlah **kumulatif** kebiasaan sehat (check-in, jurnal, emosi "Bersyukur", sesi relaksasi), tidak memakai streak sehingga tidak ada yang hilang.
+- Tombol *Selesai* selalu terlihat (bilah lengket), pengingat lembut di menit 1 dan 3, suara alam (air & jangkrik, Web Audio tanpa berkas audio) bisa dimatikan dan diingat per perangkat. Animasi mengikuti `prefers-reduced-motion`.
 
 ## Arsitektur
 
@@ -64,7 +86,7 @@ PSIKOLOG/
 │  │  ├─ lib/                  # crypto, jwt, llm (Ollama/Claude), daily, midtrans, storage, audit
 │  │  ├─ middleware/           # auth/RBAC, validate, rateLimit, upload, error
 │  │  ├─ modules/              # auth, users, consents, psychologists, bookings,
-│  │  │                        # payments, chat, video, ai, discover, admin
+│  │  │                        # payments, chat, video, ai, discover, mood, games, admin
 │  │  ├─ sockets/              # Socket.IO /chat
 │  │  └─ jobs/                 # pelepasan slot yang tidak dibayar
 │  ├─ tests/                   # Vitest (unit + HTTP)
@@ -170,19 +192,19 @@ Tanpa webhook publik, status pembayaran tetap diperbarui lewat tombol bayar (end
 
 **Secret hanya di backend.** Tidak ada API key AI/Daily/Midtrans server di frontend.
 
-> Teks persetujuan AI di frontend (`ai-chat/page.tsx`, `settings/privacy/page.tsx`) menyebut Ollama di server platform. Jika beralih ke `AI_PROVIDER=anthropic`, perbarui teks tersebut karena data akan dikirim ke pihak ketiga.
+> Teks persetujuan AI di frontend (`ai-chat/page.tsx`, `settings/privacy/page.tsx`, `components/MoodOverview.tsx`, `components/JournalList.tsx`) menyebut model AI di server platform. Jika beralih ke `AI_PROVIDER=anthropic`, perbarui teks tersebut karena data akan dikirim ke pihak ketiga.
 
 ## Pengujian
 
 ```powershell
 cd backend
-npm test            # Vitest: 94 tes unit + HTTP, tanpa database (Prisma di-mock)
+npm test            # Vitest: 108 tes unit + HTTP, tanpa database (Prisma di-mock)
 npm run typecheck
 cd ../frontend
 npm run build       # type-check + build Next.js
 ```
 
-Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), dan penolakan webhook palsu.
+Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, statistik & tanggal jurnal suasana hati (zona Asia/Jakarta, hari beruntun, ajakan dukungan), consent/validasi/krisis jurnal (isi jurnal terenkripsi dan tidak masuk log insiden), sesi game relaksasi (consent, validasi, terenkripsi, efek sebelum/sesudah, ajakan dukungan saat sering "Sangat buruk", progres koleksi katak), signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), dan penolakan webhook palsu.
 
 Belum otomatis (uji manual): integrasi nyata Ollama/Claude/Daily/Midtrans dan alur end-to-end dengan database.
 
@@ -192,9 +214,9 @@ Belum otomatis (uji manual): integrasi nyata Ollama/Claude/Daily/Midtrans dan al
 |---|---|
 | Autentikasi | JWT akses 15 menit (memori) + refresh token acak di cookie `httpOnly SameSite=Strict`, dirotasi, deteksi reuse |
 | RBAC | `requireRole()` di setiap route + cek kepemilikan resource (404 untuk resource milik orang lain) |
-| Enkripsi saat disimpan | AES-256-GCM per kolom: chat AI, pesan sesi, asesmen, ringkasan, catatan sesi, nomor STR/SIPP; rotasi kunci didukung |
+| Enkripsi saat disimpan | AES-256-GCM per kolom: chat AI, pesan sesi, asesmen, ringkasan, jurnal suasana hati, sesi game relaksasi, catatan sesi, nomor STR/SIPP; rotasi kunci didukung |
 | Enkripsi saat dikirim | HTTPS/WSS di produksi (cookie `Secure`, HSTS via helmet) |
-| Consent | `TERMS_PRIVACY`, `AI_PROCESSING`, `STORE_AI_CHAT`, `STORE_ASSESSMENT`, `SHARE_ASSESSMENT` (per booking). Mencabut consent penyimpanan langsung menghapus datanya |
+| Consent | `TERMS_PRIVACY`, `AI_PROCESSING`, `STORE_AI_CHAT`, `STORE_ASSESSMENT`, `STORE_JOURNAL`, `SHARE_ASSESSMENT` (per booking). Mencabut consent penyimpanan langsung menghapus datanya |
 | UU PDP | Minimisasi data (keluhan mentah dan jawaban per butir tes Temukan Dirimu tidak disimpan, Midtrans hanya menerima nama depan), hak akses (`GET /users/me/export`), hak hapus (`DELETE /users/me`), audit log untuk akses data sensitif |
 | Prompt injection | System prompt hanya di server, input disanitasi, tidak ada tool, riwayat chat tanpa simpan ditandatangani HMAC, output terstruktur JSON untuk classifier/ringkasan, filter output |
 | Rate limiting | Global 300/15 menit/IP, auth 5/menit, AI 20/menit/pengguna, chat sesi 10 pesan/10 detik |

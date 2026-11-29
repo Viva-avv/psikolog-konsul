@@ -41,6 +41,10 @@ export function filterOutput(text: string): { text: string; blocked: boolean } {
   return { text, blocked: false };
 }
 
+/** The UI renders plain text, so strip markdown emphasis/headings small models add despite the prompt. */
+export const stripMarkdown = (text: string) =>
+  text.replace(/\*{1,2}([^*\n]+)\*{1,2}/g, '$1').replace(/^#+\s*/gm, '').trim();
+
 const historyKey = crypto.createHash('sha256').update(`${env.JWT_ACCESS_SECRET}:ai-history`).digest();
 
 /** Signs assistant messages so clients cannot forge assistant turns in ephemeral (unsaved) chats. */

@@ -12,25 +12,25 @@ const THEMES: Array<{ key: SelfTestTheme; title: string; desc: string; accent: s
     key: 'kepribadian',
     title: 'Tipe Kepribadian',
     desc: 'Kenali cara kamu berpikir, merasa, dan berinteraksi dengan dunia.',
-    accent: 'border-l-teal-600',
+    accent: 'bg-mint',
   },
   {
     key: 'trauma',
     title: 'Trauma Masa Lalu',
     desc: 'Lihat pengalaman sulit yang mungkin masih memengaruhimu hari ini.',
-    accent: 'border-l-indigo-500',
+    accent: 'bg-sky',
   },
   {
     key: 'patah-hati',
     title: 'Gangguan Hati',
     desc: 'Ukur seberapa dalam luka hati setelah putus cinta, ditolak, atau dikhianati.',
-    accent: 'border-l-rose-500',
+    accent: 'bg-blush',
   },
   {
     key: 'bahasa-cinta',
     title: 'Bahasa Cinta',
     desc: 'Temukan cara yang paling membuatmu merasa disayangi.',
-    accent: 'border-l-amber-500',
+    accent: 'bg-butter',
   },
 ];
 
@@ -82,7 +82,7 @@ export default function DiscoverPage() {
   return (
     <div className="space-y-8">
       <div className="text-center">
-        <h1 className="text-3xl font-bold text-slate-900">Temukan Dirimu</h1>
+        <h1 className="text-3xl font-extrabold text-slate-900">Temukan Dirimu</h1>
         <p className="mx-auto mt-3 max-w-2xl text-slate-600">
           Tes mandiri singkat untuk mengenal kepribadian, luka masa lalu, kondisi hati, dan cara kamu mencintai serta
           ingin dicintai. Hasilnya adalah bahan refleksi, <strong>bukan diagnosis</strong>.
@@ -119,11 +119,11 @@ export default function DiscoverPage() {
                 <Link
                   key={t.slug}
                   href={`/discover/${t.slug}`}
-                  className={`card border-l-4 ${theme.accent} transition hover:shadow-md`}
+                  className={`card border-white/70 ${theme.accent} transition duration-300 ease-out hover:-translate-y-1 hover:shadow-md motion-reduce:transition-none motion-reduce:hover:translate-y-0`}
                 >
-                  <strong>{t.title}</strong>
-                  <p className="mt-1 text-sm text-slate-600">{t.tagline}</p>
-                  <p className="mt-3 text-xs text-slate-500">
+                  <strong className="text-slate-900">{t.title}</strong>
+                  <p className="mt-1 text-sm text-slate-700">{t.tagline}</p>
+                  <p className="mt-3 text-xs font-semibold text-slate-700">
                     {t.itemCount} pertanyaan · ±{t.minutes} menit
                   </p>
                 </Link>

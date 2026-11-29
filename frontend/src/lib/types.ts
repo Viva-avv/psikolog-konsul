@@ -64,7 +64,7 @@ export interface Paginated<T> {
   pageSize: number;
 }
 
-export type ConsentType = 'AI_PROCESSING' | 'STORE_AI_CHAT' | 'STORE_ASSESSMENT';
+export type ConsentType = 'AI_PROCESSING' | 'STORE_AI_CHAT' | 'STORE_ASSESSMENT' | 'STORE_JOURNAL';
 
 export interface CrisisInfo {
   message: string;
@@ -192,3 +192,84 @@ export interface SelfTestHistoryItem {
 }
 
 export type SelfTestInsight = { type: 'INSIGHT'; text: string } | { type: 'CRISIS'; crisis: CrisisInfo };
+
+// ---------- Pantau Suasana Hati (mood journal) ----------
+
+import type { GameSlug } from './games';
+
+export type Emotion =
+  | 'senang'
+  | 'tenang'
+  | 'bersyukur'
+  | 'bersemangat'
+  | 'bangga'
+  | 'lelah'
+  | 'cemas'
+  | 'sedih'
+  | 'marah'
+  | 'kesepian'
+  | 'stres'
+  | 'bingung';
+
+export type MoodFactor =
+  | 'tidur'
+  | 'olahraga'
+  | 'pekerjaan'
+  | 'sekolah'
+  | 'keluarga'
+  | 'pasangan'
+  | 'teman'
+  | 'kesehatan'
+  | 'keuangan'
+  | 'waktu-sendiri';
+
+export type MoodRange = 7 | 30 | 90;
+
+export interface MoodEntry {
+  id: string;
+  /** Calendar date (YYYY-MM-DD) in Asia/Jakarta. */
+  date: string;
+  mood: number;
+  emotions: Emotion[];
+  factors: MoodFactor[];
+  note: string;
+  reflection: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MoodSummary {
+  days: MoodRange;
+  from: string;
+  to: string;
+  entryCount: number;
+  average: number | null;
+  previousAverage: number | null;
+  streak: number;
+  series: Array<{ date: string; mood: number | null }>;
+  /** Index 0 = mood 1 ... index 4 = mood 5. */
+  distribution: number[];
+  emotions: Array<{ key: Emotion; count: number }>;
+  factors: Array<{ key: MoodFactor; count: number; average: number }>;
+  /** day: 0 = Minggu ... 6 = Sabtu. */
+  weekdays: Array<{ day: number; count: number; average: number | null }>;
+  /** Relaxation game sessions in the window; averages only use sessions with both mood checks. */
+  relax: {
+    sessions: number;
+    rated: number;
+    averageBefore: number | null;
+    averageAfter: number | null;
+    averageChange: number | null;
+    improved: number;
+    games: Array<{ game: GameSlug; rated: number; averageChange: number | null }>;
+  };
+  support: boolean;
+}
+
+export interface MoodSaveResult {
+  entry: MoodEntry;
+  crisis?: CrisisInfo;
+}
+
+export type JournalReflection = { type: 'REFLECTION'; entry: MoodEntry } | { type: 'CRISIS'; crisis: CrisisInfo };
+export type MoodInsight = { type: 'INSIGHT'; text: string } | { type: 'CRISIS'; crisis: CrisisInfo };

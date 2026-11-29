@@ -86,7 +86,7 @@ function ProfileForm() {
               type="button"
               onClick={() => toggle(s.id)}
               className={`rounded-full border px-3 py-1 text-xs ${
-                selected.includes(s.id) ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-300'
+                selected.includes(s.id) ? 'border-teal-300 bg-sage font-bold text-slate-900' : 'border-slate-300'
               }`}
             >
               {s.name}

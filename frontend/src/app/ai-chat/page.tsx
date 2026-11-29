@@ -205,7 +205,7 @@ function ChatWindow({ persistent }: { persistent: boolean }) {
             <div key={m.id ?? i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
               <p
                 className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-2 text-sm ${
-                  m.role === 'user' ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-900'
+                  m.role === 'user' ? 'bg-sage text-slate-900' : 'bg-sky/70 text-slate-900'
                 }`}
               >
                 {m.content}

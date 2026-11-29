@@ -12,7 +12,7 @@ type IncidentStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
 interface Incident {
   id: string;
   userId: string | null;
-  source: 'AI_CHAT' | 'ASSESSMENT';
+  source: 'AI_CHAT' | 'ASSESSMENT' | 'JOURNAL';
   trigger: string;
   category: string;
   riskLevel: 'MEDIUM' | 'HIGH';

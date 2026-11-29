@@ -16,6 +16,8 @@ import { consentsRouter } from './modules/consents/consents.routes';
 import { aiRouter, assessmentsRouter } from './modules/ai/ai.routes';
 import { paymentsRouter } from './modules/payments/payments.routes';
 import { discoverRouter } from './modules/discover/discover.routes';
+import { moodRouter } from './modules/mood/mood.routes';
+import { gamesRouter } from './modules/games/games.routes';
 
 export function createApp() {
   const app = express();
@@ -46,6 +48,8 @@ export function createApp() {
   api.use('/assessments', assessmentsRouter);
   api.use('/payments', paymentsRouter);
   api.use('/discover', discoverRouter);
+  api.use('/mood', moodRouter);
+  api.use('/games', gamesRouter);
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

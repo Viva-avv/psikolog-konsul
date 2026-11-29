@@ -7,7 +7,7 @@ import { AppError, notFound } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import { hasConsent, requireConsent } from '../consents/consents.service';
 import { CRISIS_RESOURCES, recordIncident } from '../ai/crisis/detector';
-import { filterOutput } from '../ai/guard';
+import { filterOutput, stripMarkdown } from '../ai/guard';
 import { SELF_TEST_INSIGHT_PROMPT } from '../ai/prompts';
 import { recommendPsychologists } from '../ai/recommendation';
 import { SELF_TESTS, testBySlug, testByType, validateAnswers, type SelfTestDefinition } from './tests';
@@ -164,7 +164,5 @@ export async function insight(userId: string, input: InsightInput) {
     throw new AppError(503, 'AI_UNAVAILABLE', 'Penjelasan AI sedang tidak tersedia, coba lagi nanti');
   }
   if (!text) throw new AppError(503, 'AI_UNAVAILABLE', 'Penjelasan AI sedang tidak tersedia, coba lagi nanti');
-  // The UI renders plain text, so strip markdown emphasis/headings small models add despite the prompt.
-  const plain = text.replace(/\*{1,2}([^*\n]+)\*{1,2}/g, '$1').replace(/^#+\s*/gm, '');
-  return { type: 'INSIGHT' as const, text: filterOutput(plain).text };
+  return { type: 'INSIGHT' as const, text: filterOutput(stripMarkdown(text)).text };
 }

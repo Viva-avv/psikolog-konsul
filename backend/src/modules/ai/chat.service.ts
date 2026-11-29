@@ -9,13 +9,13 @@ import { hasConsent, requireConsent } from '../consents/consents.service';
 import { COMPANION_SYSTEM_PROMPT } from './prompts';
 import { filterOutput, sanitizeInput, signAssistantMessage, verifyAssistantMessage } from './guard';
 import { CRISIS_RESOURCES, classifierCheck, keywordCheck, recordIncident, type RiskAssessment } from './crisis/detector';
-import type { ChatTurn } from '../../lib/llm';
+import type { ChatTurn, CompleteOptions } from '../../lib/llm';
 import type { EphemeralChatInput } from './ai.schema';
 
 const CONTEXT_TURNS = 20;
 
 type Crisis = Extract<RiskAssessment, { isCrisis: true }>;
-type PipelineResult = { crisis: Crisis } | { reply: string };
+export type PipelineResult = { crisis: Crisis } | { reply: string };
 
 export const crisisResponse = () => ({ type: 'CRISIS' as const, crisis: CRISIS_RESOURCES });
 
@@ -31,28 +31,30 @@ function normalizeTurns(turns: ChatTurn[]): ChatTurn[] {
   return out;
 }
 
-/** Crisis keyword check runs first; classifier and companion then run in parallel to reduce latency. */
-async function runPipeline(history: ChatTurn[]): Promise<PipelineResult> {
-  const userMessages = history.filter((t) => t.role === 'user').map((t) => t.content);
+/**
+ * Runs a completion over user-written free text behind both crisis layers. The keyword check runs first;
+ * the classifier and the model then run in parallel to reduce latency.
+ */
+export async function guardedCompletion(userMessages: string[], opts: CompleteOptions): Promise<PipelineResult> {
   const keyword = keywordCheck(userMessages[userMessages.length - 1]);
   if (keyword.isCrisis) return { crisis: keyword };
 
-  const [risk, reply] = await Promise.allSettled([
-    classifierCheck(userMessages),
-    complete({
-      system: COMPANION_SYSTEM_PROMPT,
-      messages: normalizeTurns(history).slice(-CONTEXT_TURNS),
-      maxTokens: 500,
-    }),
-  ]);
+  const [risk, reply] = await Promise.allSettled([classifierCheck(userMessages), complete(opts)]);
   if (risk.status === 'rejected') throw risk.reason;
   if (risk.value.isCrisis) return { crisis: risk.value };
   if (reply.status === 'rejected') {
     if (reply.reason instanceof AppError) throw reply.reason;
-    logger.error({ err: reply.reason }, 'Companion completion failed');
+    logger.error({ err: reply.reason }, 'Guarded completion failed');
     throw new AppError(503, 'AI_UNAVAILABLE', 'Layanan AI sedang tidak tersedia');
   }
   return { reply: filterOutput(reply.value).text };
+}
+
+function runPipeline(history: ChatTurn[]): Promise<PipelineResult> {
+  return guardedCompletion(
+    history.filter((t) => t.role === 'user').map((t) => t.content),
+    { system: COMPANION_SYSTEM_PROMPT, messages: normalizeTurns(history).slice(-CONTEXT_TURNS), maxTokens: 500 },
+  );
 }
 
 // ---------- Stored conversations (requires STORE_AI_CHAT) ----------

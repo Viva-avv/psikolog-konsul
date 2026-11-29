@@ -12,7 +12,7 @@ const ITEMS: Array<{ type: ConsentType; title: string; desc: string; revokeWarni
   {
     type: 'AI_PROCESSING',
     title: 'Pemrosesan oleh AI',
-    desc: 'Pesan chat, keluhan pra-asesmen, dan skor tes Temukan Dirimu (saat meminta penjelasan AI) diproses oleh model AI (Ollama) yang berjalan di server platform.',
+    desc: 'Pesan chat, keluhan pra-asesmen, skor tes Temukan Dirimu, serta jurnal dan statistik suasana hati (saat meminta penjelasan, refleksi, atau ringkasan AI) diproses oleh model AI (Ollama) yang berjalan di server platform.',
   },
   {
     type: 'STORE_AI_CHAT',
@@ -25,6 +25,12 @@ const ITEMS: Array<{ type: ConsentType; title: string; desc: string; revokeWarni
     title: 'Simpan hasil asesmen',
     desc: 'Hasil PHQ-9/GAD-7, tes Temukan Dirimu, dan ringkasan keluhan disimpan terenkripsi.',
     revokeWarning: 'Semua hasil asesmen, hasil tes Temukan Dirimu, dan ringkasan akan dihapus, dan berbagi ke psikolog dicabut.',
+  },
+  {
+    type: 'STORE_JOURNAL',
+    title: 'Simpan jurnal suasana hati',
+    desc: 'Catatan suasana hati harian, emosi, jurnal, refleksi AI, dan suasana hati sebelum/sesudah game relaksasi disimpan terenkripsi untuk dashboard Pantau Suasana Hati.',
+    revokeWarning: 'Semua catatan suasana hati, jurnal, refleksi AI, dan riwayat game relaksasi akan dihapus permanen.',
   },
 ];
 
@@ -135,8 +141,8 @@ function DataRights() {
       <form onSubmit={deleteAccount} className="space-y-2 border-t border-slate-200 pt-6">
         <h2 className="font-semibold text-red-700">Hapus akun</h2>
         <p className="text-sm text-slate-600">
-          Chat AI, hasil asesmen, hasil tes Temukan Dirimu, ringkasan, dan pesan sesi Anda dihapus permanen; booking
-          mendatang dibatalkan. Catatan
+          Chat AI, hasil asesmen, hasil tes Temukan Dirimu, jurnal suasana hati, riwayat game relaksasi, ringkasan, dan
+          pesan sesi Anda dihapus permanen; booking mendatang dibatalkan. Catatan
           transaksi disimpan tanpa identitas untuk kewajiban pembukuan, dan catatan klinis psikolog disimpan sesuai
           kewajiban rekam layanan.
         </p>

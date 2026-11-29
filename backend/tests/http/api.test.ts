@@ -16,6 +16,22 @@ const db = vi.hoisted(() => {
       consent: { findFirst: vi.fn(async () => null as unknown) },
       crisisIncident: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})), update: vi.fn() },
       selfTestResult: { create: vi.fn(async () => ({ id: 'r1', createdAt: new Date() })) },
+      moodEntry: {
+        findUnique: vi.fn(async () => null as unknown),
+        findMany: vi.fn(async () => [] as unknown[]),
+        upsert: vi.fn(async (args: { create: { entryDate: Date } }) => ({
+          id: 'm1',
+          entryDate: args.create.entryDate,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      relaxSession: {
+        create: vi.fn(async () => ({ id: 's1', createdAt: new Date() })),
+        findMany: vi.fn(async () => [] as unknown[]),
+        count: vi.fn(async () => 0),
+      },
       psychologistProfile: { findMany: vi.fn(async () => []) },
       auditLog: { create: vi.fn(async () => ({})) },
       $transaction: vi.fn(async (arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : arg)),
@@ -27,6 +43,8 @@ vi.mock('../../src/lib/prisma', () => ({ prisma: db.prisma }));
 
 const { createApp } = await import('../../src/app');
 const { signAccessToken } = await import('../../src/lib/jwt');
+const { encryptJson } = await import('../../src/lib/crypto');
+const { addDays, localDate } = await import('../../src/modules/mood/mood.stats');
 
 const app = createApp();
 const tokenFor = (id: string, role: Role, status: UserStatus = 'ACTIVE') => {
@@ -39,6 +57,13 @@ beforeEach(() => {
   db.prisma.consent.findFirst.mockResolvedValue(null);
   db.prisma.crisisIncident.create.mockClear();
   db.prisma.selfTestResult.create.mockClear();
+  db.prisma.moodEntry.findUnique.mockReset().mockResolvedValue(null);
+  db.prisma.moodEntry.findMany.mockReset().mockResolvedValue([]);
+  db.prisma.moodEntry.upsert.mockClear();
+  db.prisma.moodEntry.updateMany.mockClear();
+  db.prisma.relaxSession.create.mockClear();
+  db.prisma.relaxSession.findMany.mockReset().mockResolvedValue([]);
+  db.prisma.relaxSession.count.mockReset().mockResolvedValue(0);
 });
 
 describe('authentication & RBAC', () => {
@@ -181,6 +206,121 @@ describe('Temukan Dirimu self-tests', () => {
     db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
     const res = await request(app).post('/api/v1/discover/insight').set('Authorization', tokenFor('u9', 'USER')).send(body);
     expect(res.status).toBe(503);
+  });
+});
+
+describe('mood journal', () => {
+  const today = localDate();
+  const save = (auth: string, date: string, body: object) =>
+    request(app).put(`/api/v1/mood/entries/${date}`).set('Authorization', auth).send(body);
+  const storedRow = (date: string, content: object) => ({
+    id: `m-${date}`,
+    userId: 'u',
+    entryDate: new Date(`${date}T00:00:00Z`),
+    contentEnc: encryptJson({ mood: 3, emotions: [], factors: [], note: 'hari ini biasa saja', reflection: null, crisis: false, ...content }),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  it('requires journal storage consent', async () => {
+    const res = await save(tokenFor('u10', 'USER'), today, { mood: 4 });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('CONSENT_REQUIRED');
+  });
+
+  it('rejects future, impossible, and too-old dates and invalid values', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    const auth = tokenFor('u11', 'USER');
+    expect((await save(auth, addDays(today, 1), { mood: 3 })).status).toBe(400);
+    expect((await save(auth, '2026-02-30', { mood: 3 })).status).toBe(400);
+    expect((await save(auth, addDays(today, -31), { mood: 3 })).status).toBe(400);
+    expect((await save(auth, today, { mood: 6 })).status).toBe(400);
+    expect((await save(auth, today, { mood: 3, emotions: ['bukan-emosi'] })).status).toBe(400);
+    expect(db.prisma.moodEntry.upsert).not.toHaveBeenCalled();
+  });
+
+  it('stores the journal encrypted and shows crisis resources when it mentions self-harm', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    const res = await save(tokenFor('u12', 'USER'), today, { mood: 1, emotions: ['sedih'], note: 'aku pengen bunuh diri' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.entry).toMatchObject({ date: today, mood: 1, emotions: ['sedih'], reflection: null });
+    expect(JSON.stringify(res.body.crisis)).toContain('119');
+    expect(JSON.stringify(db.prisma.moodEntry.upsert.mock.calls[0])).not.toContain('bunuh');
+
+    const logged = JSON.stringify(db.prisma.crisisIncident.create.mock.calls[0]);
+    expect(logged).toContain('JOURNAL');
+    expect(logged).not.toContain('bunuh');
+  });
+
+  it('gates AI reflection on consent and never sends flagged journals to the model', async () => {
+    const auth = tokenFor('u13', 'USER');
+    const reflect = () => request(app).post(`/api/v1/mood/entries/${today}/reflection`).set('Authorization', auth);
+    expect((await reflect()).status).toBe(403);
+
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    db.prisma.moodEntry.findUnique.mockResolvedValue(storedRow(today, { crisis: true }));
+    const flagged = await reflect();
+    expect(flagged.status).toBe(200);
+    expect(flagged.body.type).toBe('CRISIS');
+
+    // AI is disabled in tests: reaching the model yields 503.
+    db.prisma.moodEntry.findUnique.mockResolvedValue(storedRow(today, {}));
+    expect((await reflect()).status).toBe(503);
+  });
+
+  it('answers the pattern insight with crisis resources when the window holds a flagged entry', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    db.prisma.moodEntry.findMany.mockResolvedValue([
+      storedRow(today, {}),
+      storedRow(addDays(today, -1), { crisis: true }),
+      storedRow(addDays(today, -2), {}),
+    ]);
+    const res = await request(app).post('/api/v1/mood/insight').set('Authorization', tokenFor('u14', 'USER')).send({ days: 7 });
+    expect(res.status).toBe(200);
+    expect(res.body.type).toBe('CRISIS');
+  });
+});
+
+describe('relaxation games', () => {
+  const session = (auth: string, body: object) =>
+    request(app).post('/api/v1/games/sessions').set('Authorization', auth).send(body);
+  const valid = { game: 'napas-tenang', moodBefore: 2, moodAfter: 4, durationSec: 95 };
+
+  it('stores sessions only with journal consent, encrypted, and validates the payload', async () => {
+    const auth = tokenFor('u15', 'USER');
+    expect((await session(auth, valid)).status).toBe(403);
+
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    expect((await session(auth, { ...valid, game: 'catur' })).status).toBe(400);
+    expect((await session(auth, { ...valid, moodAfter: 6 })).status).toBe(400);
+    expect((await session(auth, { ...valid, durationSec: 2 })).status).toBe(400);
+    expect(db.prisma.relaxSession.create).not.toHaveBeenCalled();
+
+    const res = await session(auth, { game: 'warnai-katak', durationSec: 60 });
+    expect(res.status).toBe(201);
+    expect(JSON.stringify(db.prisma.relaxSession.create.mock.calls[0])).not.toContain('warnai');
+  });
+
+  it('reports cumulative habit progress for unlocking pond frogs', async () => {
+    const today = localDate();
+    const entry = (date: string, content: object) => ({
+      id: `m-${date}`,
+      entryDate: new Date(`${date}T00:00:00Z`),
+      contentEnc: encryptJson({ mood: 4, emotions: [], factors: [], note: '', reflection: null, crisis: false, ...content }),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    db.prisma.moodEntry.findMany.mockResolvedValue([
+      entry(today, { emotions: ['bersyukur'], note: 'Terima kasih untuk hari ini' }),
+      entry(addDays(today, -3), { emotions: ['bersyukur'] }),
+      entry(addDays(today, -9), { note: 'Hari yang panjang' }),
+    ]);
+    db.prisma.relaxSession.count.mockResolvedValue(2);
+
+    const res = await request(app).get('/api/v1/games/overview').set('Authorization', tokenFor('u16', 'USER'));
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ progress: { checkIns: 3, notes: 2, gratitude: 2, sessions: 2 }, support: false });
   });
 });
 

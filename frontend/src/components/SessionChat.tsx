@@ -101,10 +101,10 @@ export function SessionChat({ bookingId, canSend }: { bookingId: string; canSend
         {messages.map((m) => (
           <div key={m.id} className={`flex ${m.mine ? 'justify-end' : 'justify-start'}`}>
             <div
-              className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${m.mine ? 'bg-teal-700 text-white' : 'bg-slate-100'}`}
+              className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm text-slate-900 ${m.mine ? 'bg-sage' : 'bg-sky/70'}`}
             >
               <p className="whitespace-pre-wrap">{m.content}</p>
-              <p className={`mt-1 text-[10px] ${m.mine ? 'text-teal-100' : 'text-slate-400'}`}>{formatTime(m.createdAt)}</p>
+              <p className="mt-1 text-[10px] text-slate-500">{formatTime(m.createdAt)}</p>
             </div>
           </div>
         ))}

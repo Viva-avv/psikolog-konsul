@@ -1,13 +1,209 @@
 @import "tailwindcss";
 
+/*
+ * Kodo frog theme.
+ * - Named palette tokens (sage, mint, cream, blush, sky, butter, ink, frog) are for new code.
+ * - Tailwind's default teal and slate scales are remapped so every existing page picks up the theme:
+ *   teal = frog greens (brand/accent), slate = sage-tinted neutrals around ink #4a5d4f.
+ *   Shades 500 and darker keep at least 4.5:1 contrast on white and cream for body text.
+ * - Red stays Tailwind's default so crisis and error states remain unmistakable.
+ */
+@theme {
+  --color-sage: #cfe3c8;
+  --color-mint: #e6f2e0;
+  --color-cream: #fbf8ee;
+  --color-blush: #f4d3d3;
+  --color-sky: #d3e6ee;
+  --color-butter: #f8ebc0;
+  --color-ink: #4a5d4f;
+  --color-frog: #a9d99a;
+  --color-frog-deep: #8fc77f;
+
+  --color-teal-50: #eef7ea;
+  --color-teal-100: #e0efd9;
+  --color-teal-200: #cfe3c8;
+  --color-teal-300: #b8d8ac;
+  --color-teal-400: #9cc98d;
+  --color-teal-500: #7fb26f;
+  --color-teal-600: #5f9554;
+  --color-teal-700: #477540;
+  --color-teal-800: #3b6236;
+  --color-teal-900: #2f4f2c;
+  --color-teal-950: #1f3520;
+
+  --color-slate-50: #f6f9f1;
+  --color-slate-100: #edf3e7;
+  --color-slate-200: #dde7d6;
+  --color-slate-300: #c6d4bf;
+  --color-slate-400: #9fb09b;
+  --color-slate-500: #5f7062;
+  --color-slate-600: #526456;
+  --color-slate-700: #4a5d4f;
+  --color-slate-800: #3d4f42;
+  --color-slate-900: #33443a;
+  --color-slate-950: #222e26;
+
+  /* Mood scale 1 (sangat buruk) ... 5 (sangat baik); matches the frog mood icons in public/mood/. */
+  --color-mood-1: #b9aee3;
+  --color-mood-2: #9fc6e0;
+  --color-mood-3: #f3d68a;
+  --color-mood-4: #aed697;
+  --color-mood-5: #f6aaa4;
+
+  --radius: 0.75rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
+  --radius-2xl: 1.75rem;
+  --radius-3xl: 2rem;
+
+  /* Soft, green-tinted shadows instead of grey drop shadows. */
+  --shadow-xs: 0 1px 2px 0 rgb(74 93 79 / 0.05);
+  --shadow-sm: 0 4px 14px -8px rgb(74 93 79 / 0.18);
+  --shadow-md: 0 10px 28px -14px rgb(74 93 79 / 0.28);
+  --shadow-lg: 0 16px 36px -18px rgb(74 93 79 / 0.3);
+  --shadow-xl: 0 24px 48px -24px rgb(74 93 79 / 0.3);
+
+  --animate-kodo-bob: kodo-bob 3.2s ease-in-out infinite;
+  --animate-kodo-blink: kodo-blink 5s ease-in-out infinite;
+  --animate-float-up: float-up 1.3s ease-out forwards;
+  --animate-hop-in: hop-in 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-pop-in: pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-wiggle: wiggle 0.6s ease-in-out;
+  --animate-ripple: ripple 3.6s ease-out infinite;
+  --animate-drift: drift 6s ease-in-out infinite;
+
+  @keyframes float-up {
+    0% {
+      transform: translate(-50%, 0) scale(0.8);
+      opacity: 0;
+    }
+    15% {
+      transform: translate(-50%, -6px) scale(1);
+      opacity: 1;
+    }
+    100% {
+      transform: translate(-50%, -48px) scale(1);
+      opacity: 0;
+    }
+  }
+
+  @keyframes hop-in {
+    0% {
+      transform: translateY(-60px) scale(0.6);
+      opacity: 0;
+    }
+    60% {
+      transform: translateY(4px) scale(1.05);
+      opacity: 1;
+    }
+    100% {
+      transform: translateY(0) scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes pop-in {
+    0% {
+      transform: scale(0.4);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: rotate(0);
+    }
+    25% {
+      transform: rotate(-7deg) scale(1.04);
+    }
+    75% {
+      transform: rotate(7deg) scale(1.04);
+    }
+  }
+
+  @keyframes ripple {
+    0% {
+      transform: translate(-50%, -50%) scale(0.3);
+      opacity: 0.55;
+    }
+    100% {
+      transform: translate(-50%, -50%) scale(1.6);
+      opacity: 0;
+    }
+  }
+
+  @keyframes drift {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-10px);
+    }
+  }
+
+  @keyframes kodo-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-5px);
+    }
+  }
+
+  @keyframes kodo-blink {
+    0%,
+    92%,
+    100% {
+      transform: scaleY(1);
+    }
+    95% {
+      transform: scaleY(0.1);
+    }
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-nunito), ui-rounded, ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  ::selection {
+    background-color: var(--color-sage);
+    color: var(--color-slate-900);
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--color-teal-400);
+    outline-offset: 2px;
+  }
+}
+
 @layer components {
   .input {
-    @apply w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20;
+    @apply w-full rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 transition placeholder:text-slate-400 focus:border-teal-400 focus:ring-4 focus:ring-teal-200/70 focus:outline-none;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-frog px-5 py-2.5 text-sm font-bold text-slate-900 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-frog-deep hover:shadow-md active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:bg-frog motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-slate-200 bg-white/80 px-5 py-2.5 text-sm font-semibold text-slate-700 transition duration-200 ease-out hover:-translate-y-0.5 hover:border-teal-300 hover:bg-mint active:translate-y-0 motion-reduce:transition-none motion-reduce:hover:translate-y-0;
   }
   .card {
-    @apply rounded-xl border border-slate-200 bg-white p-6 shadow-sm;
+    @apply rounded-[28px] border border-slate-100 bg-white/90 p-6 shadow-sm;
   }
 }
