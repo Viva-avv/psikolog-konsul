@@ -7,9 +7,11 @@ const LINKS = [
   { href: '/admin', label: 'Ringkasan' },
   { href: '/admin/users', label: 'Pengguna' },
   { href: '/admin/verification', label: 'Verifikasi' },
+  { href: '/admin/pricing', label: 'Biaya platform' },
   { href: '/admin/crisis', label: 'Insiden krisis' },
   { href: '/admin/refunds', label: 'Refund' },
   { href: '/admin/audit', label: 'Audit log' },
+  { href: '/settings/security', label: 'Keamanan akun' },
 ];
 
 export function AdminNav() {

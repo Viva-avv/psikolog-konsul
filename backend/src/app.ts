@@ -18,6 +18,7 @@ import { paymentsRouter } from './modules/payments/payments.routes';
 import { discoverRouter } from './modules/discover/discover.routes';
 import { moodRouter } from './modules/mood/mood.routes';
 import { gamesRouter } from './modules/games/games.routes';
+import { gratitudeRouter } from './modules/gratitude/gratitude.routes';
 
 export function createApp() {
   const app = express();
@@ -50,6 +51,7 @@ export function createApp() {
   api.use('/discover', discoverRouter);
   api.use('/mood', moodRouter);
   api.use('/games', gamesRouter);
+  api.use('/gratitude', gratitudeRouter);
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);

@@ -4,7 +4,7 @@ import type { Role, UserStatus } from '@prisma/client';
 
 // HTTP-level tests with the database mocked out, so they run without PostgreSQL.
 const db = vi.hoisted(() => {
-  const users = new Map<string, { id: string; role: Role; status: UserStatus }>();
+  const users = new Map<string, { id: string; role: Role; status: UserStatus } & Record<string, unknown>>();
   const wardrobeRow = (extra: object = {}) => ({
     userId: 'u',
     seeds: 15,
@@ -25,9 +25,38 @@ const db = vi.hoisted(() => {
     wardrobeRow,
     prisma: {
       user: {
-        findUnique: vi.fn(async ({ where }: { where: { id?: string } }) => (where.id ? users.get(where.id) ?? null : null)),
+        findUnique: vi.fn(async ({ where }: { where: { id?: string; email?: string } }) =>
+          where.id
+            ? users.get(where.id) ?? null
+            : where.email
+              ? [...users.values()].find((u) => u.email === where.email) ?? null
+              : null,
+        ),
         findMany: vi.fn(async () => []),
         count: vi.fn(async () => 0),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      refreshToken: { create: vi.fn(async () => ({})) },
+      authToken: {
+        findUnique: vi.fn(async () => null as unknown),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        create: vi.fn(async () => ({})),
+      },
+      booking: {
+        findUnique: vi.fn(async () => null as unknown),
+        findMany: vi.fn(async () => [] as unknown[]),
+        count: vi.fn(async () => 0),
+      },
+      availabilitySlot: {
+        findUnique: vi.fn(async () => null as unknown),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      sessionRate: { findUnique: vi.fn(async () => null as unknown) },
+      platformSettings: { findUnique: vi.fn(async () => ({ id: 1, feePercentBps: 0, feeFlat: 0, updatedAt: new Date() }) as unknown) },
+      sessionNote: {
+        findUnique: vi.fn(async () => null as unknown),
+        findFirst: vi.fn(async () => null as unknown),
+        upsert: vi.fn(async (args: { create: object }) => ({ ...args.create, status: 'DRAFT', updatedAt: new Date() })),
       },
       consent: { findFirst: vi.fn(async () => null as unknown) },
       crisisIncident: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})), update: vi.fn() },
@@ -48,6 +77,13 @@ const db = vi.hoisted(() => {
         findMany: vi.fn(async () => [] as unknown[]),
         count: vi.fn(async () => 0),
       },
+      gratitudeNote: {
+        count: vi.fn(async () => 0),
+        findMany: vi.fn(async () => [] as unknown[]),
+        findFirst: vi.fn(async (_args: { where: { id: string; userId: string } }) => null as unknown),
+        create: vi.fn(async () => ({ id: 'g1', createdAt: new Date() }) as unknown),
+        deleteMany: vi.fn(async () => ({ count: 1 })),
+      },
       frogWardrobe: {
         upsert: vi.fn(async () => wardrobeRow()),
         update: vi.fn(async () => wardrobeRow()),
@@ -65,12 +101,14 @@ vi.mock('../../src/lib/prisma', () => ({ prisma: db.prisma }));
 
 const { createApp } = await import('../../src/app');
 const { signAccessToken } = await import('../../src/lib/jwt');
-const { encryptJson } = await import('../../src/lib/crypto');
+const { encrypt, encryptJson } = await import('../../src/lib/crypto');
+const { currentStep, generateTotpSecret, totpAt } = await import('../../src/lib/totp');
 const { addDays, localDate } = await import('../../src/modules/mood/mood.stats');
+const bcrypt = (await import('bcryptjs')).default;
 
 const app = createApp();
-const tokenFor = (id: string, role: Role, status: UserStatus = 'ACTIVE') => {
-  db.users.set(id, { id, role, status });
+const tokenFor = (id: string, role: Role, status: UserStatus = 'ACTIVE', extra: Record<string, unknown> = {}) => {
+  db.users.set(id, { id, role, status, ...extra });
   return `Bearer ${signAccessToken({ sub: id, role })}`;
 };
 
@@ -86,10 +124,19 @@ beforeEach(() => {
   db.prisma.relaxSession.create.mockClear();
   db.prisma.relaxSession.findMany.mockReset().mockResolvedValue([]);
   db.prisma.relaxSession.count.mockReset().mockResolvedValue(0);
+  db.prisma.gratitudeNote.count.mockReset().mockResolvedValue(0);
+  db.prisma.gratitudeNote.findMany.mockReset().mockResolvedValue([]);
+  db.prisma.gratitudeNote.findFirst.mockReset().mockResolvedValue(null);
+  db.prisma.gratitudeNote.create.mockClear();
+  db.prisma.gratitudeNote.deleteMany.mockReset().mockResolvedValue({ count: 1 });
   db.prisma.frogWardrobe.upsert.mockReset().mockResolvedValue(db.wardrobeRow());
   db.prisma.frogWardrobe.update.mockReset().mockResolvedValue(db.wardrobeRow());
   db.prisma.frogWardrobe.updateMany.mockReset().mockResolvedValue({ count: 1 });
   db.prisma.frogWardrobe.findUniqueOrThrow.mockReset().mockResolvedValue(db.wardrobeRow());
+  db.prisma.booking.findUnique.mockReset().mockResolvedValue(null);
+  db.prisma.sessionNote.findUnique.mockReset().mockResolvedValue(null);
+  db.prisma.sessionNote.findFirst.mockReset().mockResolvedValue(null);
+  db.prisma.sessionNote.upsert.mockClear();
 });
 
 describe('authentication & RBAC', () => {
@@ -429,6 +476,297 @@ describe('Dandani Kodo wardrobe', () => {
 
     db.prisma.frogWardrobe.upsert.mockResolvedValue(db.wardrobeRow({ giftOn: day(0) }));
     expect((await claim()).status).toBe(409);
+  });
+});
+
+describe('Toples Bersyukur', () => {
+  const write = (auth: string, body: object) =>
+    request(app).post('/api/v1/gratitude/notes').set('Authorization', auth).send(body);
+  const paper = { shape: 'heart', color: 'peach' };
+  const noteRow = (id: string, createdAt: Date, text = `kenangan ${id}`) => ({
+    id,
+    userId: 'u',
+    contentEnc: encryptJson({ text, shape: 'star', color: 'sky' }),
+    createdAt,
+  });
+  const NOTE_A = '00000000-0000-4000-8000-00000000000a';
+  const NOTE_B = '00000000-0000-4000-8000-00000000000b';
+  const NOTE_C = '00000000-0000-4000-8000-00000000000c';
+
+  it('keeps notes private: journal consent to write, owner-only reads and deletes, erased with the consent', async () => {
+    const auth = tokenFor('u50', 'USER');
+    expect((await write(auth, { text: 'Sarapan bareng Ibu', ...paper })).body.error.code).toBe('CONSENT_REQUIRED');
+
+    expect((await request(app).get(`/api/v1/gratitude/notes/${NOTE_A}`).set('Authorization', auth)).status).toBe(404);
+    expect(db.prisma.gratitudeNote.findFirst.mock.calls[0][0].where).toEqual({ id: NOTE_A, userId: 'u50' });
+    db.prisma.gratitudeNote.deleteMany.mockResolvedValue({ count: 0 });
+    expect((await request(app).delete(`/api/v1/gratitude/notes/${NOTE_A}`).set('Authorization', auth)).status).toBe(404);
+    expect(db.prisma.gratitudeNote.deleteMany).toHaveBeenCalledWith({ where: { id: NOTE_A, userId: 'u50' } });
+    const psychologist = tokenFor('p50', 'PSYCHOLOGIST');
+    expect((await request(app).get('/api/v1/gratitude/jar').set('Authorization', psychologist)).status).toBe(403);
+
+    const tx = {
+      consent: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      moodEntry: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      relaxSession: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      gratitudeNote: { deleteMany: vi.fn(async () => ({ count: 3 })) },
+      frogWardrobe: { updateMany: vi.fn(async () => ({ count: 1 })) },
+    };
+    db.prisma.$transaction.mockImplementationOnce(async (fn: unknown) => (fn as (t: typeof tx) => unknown)(tx));
+    expect((await request(app).delete('/api/v1/consents/STORE_JOURNAL').set('Authorization', auth)).status).toBe(204);
+    expect(tx.gratitudeNote.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u50' } });
+  });
+
+  it('accepts a one-word note on a valid paper and stores it encrypted, for the daily journal seeds', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    db.prisma.gratitudeNote.count.mockResolvedValue(1);
+    const auth = tokenFor('u51', 'USER');
+    expect((await write(auth, { text: '   ', ...paper })).status).toBe(400);
+    expect((await write(auth, { text: 'Hujan', shape: 'circle', color: 'peach' })).status).toBe(400);
+    expect((await write(auth, { text: 'Hujan', shape: 'heart', color: 'red' })).status).toBe(400);
+    expect((await write(auth, { text: 'a'.repeat(301), ...paper })).status).toBe(400);
+    expect(db.prisma.gratitudeNote.create).not.toHaveBeenCalled();
+
+    const res = await write(auth, { text: 'Hujan', ...paper });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ note: { id: 'g1', position: 0, shape: 'heart', color: 'peach' }, seedsEarned: 3 });
+    expect(res.body.note).not.toHaveProperty('text');
+    expect(res.body).not.toHaveProperty('crisis');
+    expect(JSON.stringify(db.prisma.gratitudeNote.create.mock.calls[0])).not.toContain('Hujan');
+  });
+
+  it('keeps a worrying note but shows crisis resources and logs the incident without its text', async () => {
+    db.prisma.consent.findFirst.mockResolvedValue({ id: 'c1' });
+    const res = await write(tokenFor('u52', 'USER'), { text: 'bersyukur masih hidup, kemarin pengen bunuh diri', ...paper });
+
+    expect(res.status).toBe(201);
+    expect(JSON.stringify(res.body.crisis)).toContain('119');
+    const logged = JSON.stringify(db.prisma.crisisIncident.create.mock.calls[0]);
+    expect(logged).toContain('JOURNAL');
+    expect(logged).not.toContain('bunuh');
+  });
+
+  it('draws the oldest notes at the bottom and the newest on top of a full jar, without any text', async () => {
+    const at = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000);
+    db.prisma.gratitudeNote.count.mockResolvedValue(40);
+    db.prisma.gratitudeNote.findMany
+      .mockResolvedValueOnce(Array.from({ length: 25 }, (_, i) => noteRow(`old-${i}`, at(i))))
+      .mockResolvedValueOnce(Array.from({ length: 10 }, (_, i) => noteRow(`new-${39 - i}`, at(39 - i))));
+
+    const res = await request(app).get('/api/v1/gratitude/jar').set('Authorization', tokenFor('u53', 'USER'));
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(40);
+    const positions = res.body.notes.map((n: { id: string; position: number }) => [n.id, n.position]);
+    expect(positions.slice(0, 2)).toEqual([['old-0', 0], ['old-1', 1]]);
+    expect(positions.slice(-2)).toEqual([['new-38', 38], ['new-39', 39]]);
+    expect(positions).toHaveLength(35);
+    expect(JSON.stringify(res.body)).not.toContain('kenangan');
+  });
+
+  it('picks a random memory from an earlier day, never the one just shown', async () => {
+    const auth = tokenFor('u54', 'USER');
+    const pick = (exclude?: string) =>
+      request(app).get(`/api/v1/gratitude/notes/random${exclude ? `?exclude=${exclude}` : ''}`).set('Authorization', auth);
+    expect((await pick()).status).toBe(404);
+
+    const rows = [noteRow(NOTE_A, new Date()), noteRow(NOTE_B, new Date(Date.now() - 3 * 86_400_000)), noteRow(NOTE_C, new Date(Date.now() - 9 * 86_400_000))];
+    db.prisma.gratitudeNote.findMany.mockResolvedValue(rows);
+    db.prisma.gratitudeNote.findFirst.mockImplementation(async ({ where }) => rows.find((r) => r.id === where.id) ?? null);
+    for (let i = 0; i < 5; i++) {
+      const res = await pick(NOTE_B);
+      expect(res.status).toBe(200);
+      expect(res.body.note).toMatchObject({ id: NOTE_C, text: `kenangan ${NOTE_C}`, shape: 'star', color: 'sky' });
+    }
+  });
+});
+
+describe('psychologist portal sign-in', () => {
+  const password = 'RahasiaKuat123';
+  const passwordHash = bcrypt.hashSync(password, 4);
+  const addAccount = (id: string, role: Role, extra: Record<string, unknown> = {}) =>
+    db.users.set(id, { id, role, status: 'ACTIVE', email: `${id}@contoh.id`, passwordHash, totpEnabledAt: null, recoveryCodeHashes: [], ...extra });
+  const login = (body: object) => request(app).post('/api/v1/auth/login').send(body);
+
+  it('asks for the authenticator code after the password, and only a valid code starts a session', async () => {
+    const secret = generateTotpSecret();
+    addAccount('p1', 'PSYCHOLOGIST', { totpEnabledAt: new Date(), totpSecretEnc: encrypt(secret) });
+
+    const first = await login({ email: 'p1@contoh.id', password, portal: 'PSYCHOLOGIST' });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ twoFactorRequired: true, challengeToken: expect.any(String) });
+    expect(first.headers['set-cookie']).toBeUndefined();
+    const { challengeToken } = first.body;
+
+    // The challenge is not an access token.
+    expect((await request(app).get('/api/v1/users/me').set('Authorization', `Bearer ${challengeToken}`)).status).toBe(401);
+
+    const valid = totpAt(secret, currentStep());
+    const wrong = String((Number(valid) + 500_000) % 1_000_000).padStart(6, '0');
+    expect((await request(app).post('/api/v1/auth/login/2fa').send({ challengeToken, code: wrong })).status).toBe(401);
+
+    const ok = await request(app).post('/api/v1/auth/login/2fa').send({ challengeToken, code: valid });
+    expect(ok.status).toBe(200);
+    expect(ok.body.accessToken).toEqual(expect.any(String));
+    expect(ok.headers['set-cookie'][0]).toMatch(/^rt=.+HttpOnly/);
+  });
+
+  it('refuses non-psychologist accounts on the psychologist portal', async () => {
+    addAccount('u50', 'USER');
+    const res = await login({ email: 'u50@contoh.id', password, portal: 'PSYCHOLOGIST' });
+    expect(res.status).toBe(403);
+  });
+
+  it('answers password reset requests identically whether or not the account exists', async () => {
+    addAccount('u51', 'USER');
+    const known = await request(app).post('/api/v1/auth/password/forgot').send({ email: 'u51@contoh.id' });
+    const unknown = await request(app).post('/api/v1/auth/password/forgot').send({ email: 'tidak-ada@contoh.id' });
+    expect([known.status, unknown.status]).toEqual([204, 204]);
+    expect(known.body).toEqual(unknown.body);
+
+    const reset = await request(app)
+      .post('/api/v1/auth/password/reset')
+      .send({ token: 'x'.repeat(43), password: 'KataSandiBaru123' });
+    expect(reset.body.error.code).toBe('INVALID_TOKEN');
+  });
+});
+
+describe('client data clearance', () => {
+  const bookingUrl = '/api/v1/bookings/6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e11';
+
+  it('keeps client data closed until the account is approved and two-step verification is on', async () => {
+    const pending = tokenFor('p2', 'PSYCHOLOGIST', 'ACTIVE', { psychologistProfile: { verificationStatus: 'PENDING' } });
+    const agenda = await request(app).get('/api/v1/psychologists/me/agenda').set('Authorization', pending);
+    expect(agenda.status).toBe(403);
+    expect(agenda.body.error.code).toBe('VERIFICATION_REQUIRED');
+    expect((await request(app).get(bookingUrl).set('Authorization', pending)).body.error.code).toBe('VERIFICATION_REQUIRED');
+
+    const no2fa = tokenFor('p3', 'PSYCHOLOGIST', 'ACTIVE', {
+      psychologistProfile: { verificationStatus: 'VERIFIED' },
+      totpEnabledAt: null,
+    });
+    expect((await request(app).get('/api/v1/psychologists/me/clients').set('Authorization', no2fa)).body.error.code).toBe(
+      'TWO_FACTOR_REQUIRED',
+    );
+  });
+
+  it('does not gate clients reading their own bookings', async () => {
+    const res = await request(app).get(bookingUrl).set('Authorization', tokenFor('u52', 'USER'));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('session notes', () => {
+  const id = '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e12';
+  const bookingRow = {
+    id,
+    userId: 'u60',
+    psychologistId: 'prof-1',
+    slotId: 'slot-1',
+    status: 'COMPLETED',
+    sharedSummaryId: null,
+    slot: { startAt: new Date(Date.now() - 2 * 3_600_000), endAt: new Date(Date.now() - 3_600_000) },
+    psychologist: { id: 'prof-1', userId: 'p60', title: null, user: { fullName: 'Psikolog', email: 'p@contoh.id' } },
+    user: { fullName: 'Klien', email: 'k@contoh.id' },
+    payment: null,
+    notes: [],
+  };
+  const note = (extra: object) => ({
+    id: 'n1',
+    contentEnc: encrypt('Observasi internal: sangat rahasia'),
+    planEnc: encryptJson({ progress: 'STABLE', followUp: 'Latihan napas' }),
+    clientSummaryEnc: encrypt('Hari ini kita belajar teknik napas.'),
+    status: 'DRAFT',
+    finalizedAt: null,
+    sharedAt: null,
+    updatedAt: new Date(),
+    ...extra,
+  });
+  const psychologist = () =>
+    tokenFor('p60', 'PSYCHOLOGIST', 'ACTIVE', { psychologistProfile: { verificationStatus: 'VERIFIED' }, totpEnabledAt: new Date() });
+
+  it('locks the internal note once finalised but still lets the client summary be edited until shared', async () => {
+    db.prisma.booking.findUnique.mockResolvedValue(bookingRow);
+    db.prisma.sessionNote.findUnique.mockResolvedValue(note({ status: 'FINAL', finalizedAt: new Date() }));
+    const put = (body: object) => request(app).put(`/api/v1/bookings/${id}/notes`).set('Authorization', psychologist()).send(body);
+
+    expect((await put({ content: 'ubah' })).status).toBe(409);
+    expect((await put({ clientSummary: 'Ringkasan baru' })).status).toBe(200);
+    const saved = JSON.stringify(db.prisma.sessionNote.upsert.mock.calls[0]);
+    expect(saved).not.toContain('Ringkasan baru');
+  });
+
+  it('shows the client only the shared summary, never the internal note', async () => {
+    db.prisma.booking.findUnique.mockResolvedValue(bookingRow);
+    const client = tokenFor('u60', 'USER');
+    const read = () => request(app).get(`/api/v1/bookings/${id}/session-summary`).set('Authorization', client);
+    expect((await read()).status).toBe(404);
+
+    db.prisma.sessionNote.findFirst.mockResolvedValue(note({ sharedAt: new Date() }));
+    const res = await read();
+    expect(res.status).toBe(200);
+    expect(res.body.summary.content).toBe('Hari ini kita belajar teknik napas.');
+    expect(JSON.stringify(res.body)).not.toMatch(/Observasi|Latihan napas/);
+    expect(JSON.stringify(db.prisma.sessionNote.findFirst.mock.calls[0])).toContain('"clientSummaryEnc":true');
+  });
+});
+
+describe('booking & verification input rules', () => {
+  it('requires informed consent and the confirmed total when booking', async () => {
+    const res = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', tokenFor('u53', 'USER'))
+      .send({ slotId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e13', mode: 'VIDEO' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.map((d: { path: string }) => d.path)).toEqual(
+      expect.arrayContaining(['serviceConsent', 'rateId', 'expectedTotal']),
+    );
+  });
+
+  it('refuses a booking whose price changed after the client saw it, without reserving the slot', async () => {
+    const start = new Date(Date.now() + 2 * 86_400_000);
+    db.prisma.availabilitySlot.findUnique.mockResolvedValueOnce({
+      id: 'slot-9',
+      psychologistId: 'prof-9',
+      startAt: start,
+      endAt: new Date(start.getTime() + 3_600_000),
+      status: 'AVAILABLE',
+      psychologist: { id: 'prof-9', verificationStatus: 'VERIFIED', user: { status: 'ACTIVE', email: 'p@contoh.id' } },
+    });
+    db.prisma.sessionRate.findUnique.mockResolvedValueOnce({
+      id: 'rate-9',
+      psychologistId: 'prof-9',
+      service: 'NON_CLINICAL',
+      mode: 'VIDEO',
+      durationMinutes: 60,
+      price: 300_000,
+      active: true,
+      serviceEntry: { status: 'APPROVED' },
+    });
+    db.prisma.platformSettings.findUnique.mockResolvedValueOnce({ id: 1, feePercentBps: 500, feeFlat: 0, updatedAt: new Date() });
+    db.prisma.availabilitySlot.updateMany.mockClear();
+
+    const res = await request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', tokenFor('u54', 'USER'))
+      .send({
+        slotId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e15',
+        rateId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e16',
+        expectedTotal: 262_500, // old quote for Rp250.000 + 5%
+        serviceConsent: true,
+      });
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe('PRICE_CHANGED');
+    expect(res.body.error.message).toContain('315.000');
+    expect(db.prisma.availabilitySlot.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses identity-check notes that contain an NIK', async () => {
+    const res = await request(app)
+      .post('/api/v1/admin/psychologists/6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e14/identity')
+      .set('Authorization', tokenFor('a2', 'ADMIN'))
+      .send({ method: 'VIDEO_CALL', nameMatches: true, note: 'NIK 3174051234560001 cocok' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].path).toBe('note');
   });
 });
 

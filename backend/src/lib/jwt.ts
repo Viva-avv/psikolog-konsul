@@ -30,3 +30,27 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
   }
   return { sub: decoded.sub, role: decoded.role as Role };
 }
+
+// Issued after a correct password when two-step verification is on. Different audience, so it can never be used
+// as an access token.
+const CHALLENGE_AUDIENCE = 'psikolog-2fa';
+
+export function signTwoFactorChallenge(userId: string): string {
+  return jwt.sign({}, env.JWT_ACCESS_SECRET, {
+    algorithm: 'HS256',
+    subject: userId,
+    expiresIn: '5m',
+    issuer: ISSUER,
+    audience: CHALLENGE_AUDIENCE,
+  });
+}
+
+export function verifyTwoFactorChallenge(token: string): string {
+  const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET, {
+    algorithms: ['HS256'],
+    issuer: ISSUER,
+    audience: CHALLENGE_AUDIENCE,
+  });
+  if (typeof decoded === 'string' || !decoded.sub) throw new Error('Invalid challenge');
+  return decoded.sub;
+}

@@ -6,13 +6,14 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 
 ## Daftar isi
 1. [Fitur](#fitur)
-2. [Arsitektur](#arsitektur)
-3. [Menjalankan secara lokal](#menjalankan-secara-lokal)
-4. [Variabel lingkungan](#variabel-lingkungan)
-5. [Pengujian](#pengujian)
-6. [Keamanan & privasi](#keamanan--privasi)
-7. [Deployment](#deployment)
-8. [Keterbatasan MVP](#keterbatasan-mvp)
+2. [Portal psikolog](#portal-psikolog)
+3. [Arsitektur](#arsitektur)
+4. [Menjalankan secara lokal](#menjalankan-secara-lokal)
+5. [Variabel lingkungan](#variabel-lingkungan)
+6. [Pengujian](#pengujian)
+7. [Keamanan & privasi](#keamanan--privasi)
+8. [Deployment](#deployment)
+9. [Keterbatasan MVP](#keterbatasan-mvp)
 
 ---
 
@@ -20,10 +21,10 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 
 | Peran | Fitur |
 |---|---|
-| **Pengunjung** (tanpa akun) | Tes mandiri *Temukan Dirimu*, cari & lihat profil psikolog |
-| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, *Pantau Suasana Hati* (check-in harian, dashboard tren, jurnal + refleksi AI), *Ruang Main Katak* (4 game relaksasi singkat dengan cek suasana hati sebelum/sesudah, plus game *Dandani Kodo* dengan item dari kebiasaan sehat), booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data |
-| **Psikolog** | Profil & spesialisasi, unggah STR/SIPP, atur slot jadwal, daftar sesi, lihat ringkasan pra-asesmen (jika dibagikan), catatan sesi terenkripsi, ruang sesi |
-| **Admin** | Ringkasan laporan, kelola pengguna (tangguhkan/aktifkan), verifikasi psikolog, log insiden krisis (tanpa isi percakapan), antrean refund, audit log |
+| **Pengunjung** (tanpa akun) | Tes mandiri *Temukan Dirimu*, contoh *Toples Bersyukur*, cari & lihat profil psikolog |
+| **Pengguna** | Registrasi/login, chat AI pendamping (tersimpan / tanpa simpan), pra-asesmen PHQ-9 & GAD-7, ringkasan keluhan + rekomendasi psikolog, tes *Temukan Dirimu* dengan riwayat hasil & penjelasan AI, *Toples Bersyukur* di beranda (jurnal syukur pribadi), *Pantau Suasana Hati* (check-in harian, dashboard tren, jurnal + refleksi AI), *Ruang Main Katak* (4 game relaksasi singkat dengan cek suasana hati sebelum/sesudah, plus game *Dandani Kodo* dengan item dari kebiasaan sehat), booking & bayar (Midtrans), chat real-time & video call (Daily), berbagi ringkasan ke psikolog per sesi, riwayat sesi, atur persetujuan, unduh & hapus data. Total bayar (tarif psikolog + biaya platform) tampil sebelum booking dikonfirmasi |
+| **Psikolog** | Portal terpisah (`/psychologist/login`) dengan verifikasi dua langkah wajib; agenda hari ini + persiapan klien berikutnya; *Layanan & Tarif* (tarif sendiri per layanan × mode × durasi); jam praktik mingguan, waktu libur, terima & jadwalkan ulang janji; *Klien saya* (persetujuan layanan, tujuan konseling, riwayat sesi); catatan sesi (draf → final) terpisah dari ringkasan untuk klien; kunci otomatis & riwayat akses data klien. Lihat [Portal psikolog](#portal-psikolog) |
+| **Admin** | Ringkasan laporan (termasuk pendapatan biaya platform), atur biaya platform, kelola pengguna (tangguhkan/aktifkan), verifikasi psikolog per layanan (identitas, izin ke penerbit), log insiden krisis (tanpa isi percakapan), antrean refund, audit log |
 
 **AI (default: model open-source lewat [Ollama](https://ollama.com), gratis & self-hosted; opsional Claude; hanya dipanggil dari backend):** pendamping empatik + psikoedukasi; dilarang mendiagnosis, menyebut obat, atau mengaku terapis. Deteksi krisis dua lapis (kata kunci deterministik → classifier LLM); jika terdeteksi, respons AI dihentikan, kontak darurat dan tombol *booking segera* ditampilkan, dan insiden dicatat tanpa isi pesan.
 
@@ -38,6 +39,20 @@ Platform untuk booking sesi dengan **psikolog terverifikasi**, dengan **AI sebag
 | Bahasa cinta | 20 pasangan pilihan | Terinspirasi konsep Gary Chapman; butir orisinal, **bukan** kuis resmi |
 
 Definisi tes ada di `backend/src/modules/discover/tests/`; menambah tes cukup dengan file definisi baru + nilai enum `SelfTestType` di Prisma.
+
+**Toples Bersyukur (kartu di beranda `/dashboard`):** toples kaca bening berisi kertas terlipat, dengan pertanyaan *"Hal kecil apa yang kamu syukuri hari ini?"* dan tombol **Tulis rasa syukur**. Tidak ada target harian, streak, atau jumlah kata minimum. Toples kosong menampilkan *"Kalau ada momen kecil yang ingin kamu simpan, toples ini siap menjaganya."* Pengunjung di `/` melihat toples contoh beserta ajakan daftar/masuk (tidak ada yang disimpan).
+
+| Langkah | Implementasi |
+|---|---|
+| Tulis | Satu hal kecil, 1–300 karakter, ditulis langsung di atas kertas bergaris berwarna |
+| Pilih kertas | Hati, bintang, daun, atau persegi lipat; warna persik, lavender, biru langit, atau hijau sage. Kertas awal dipilih acak, dan **Pilih acak** menggantinya |
+| Masukkan ke toples | Kertas terlipat, lalu jatuh perlahan sambil berayun lewat mulut toples (tutupnya terangkat). Kertas pertama mendarat di tengah dasar, berikutnya menumpuk sedikit miring dengan posisi & kemiringan tetap per catatan. Toples menampilkan 35 kertas: 25 tertua di dasar dan 10 terbaru di atas. Bentuk dan warna terlihat dari balik kaca, tetapi teks baru dimuat saat kertas dibuka. Animasi mengikuti `prefers-reduced-motion` |
+| Baca kembali | Ketuk kertas untuk membuka isi dan tanggalnya, atau **Ambil satu kenangan** untuk catatan acak (diutamakan dari hari sebelumnya, tidak mengulang yang baru dibaca). Kenangan bisa dihapus satu per satu |
+
+- **Privat secara default:** API hanya untuk peran pengguna dan hanya pemilik yang bisa membuka/menghapus (`/gratitude/*`). Teks, bentuk, dan warna terenkripsi di `GratitudeNote.contentEnc` (hanya waktu yang plaintext), tidak pernah dibagikan ke psikolog/admin, dan audit log hanya mencatat aksi tanpa isi.
+- Memakai consent `STORE_JOURNAL` (sama dengan jurnal suasana hati); mencabutnya menghapus seluruh isi toples. Isi toples ikut diunduh dan dihapus bersama akun.
+- Kata kunci krisis dicek saat menyimpan: kertas tetap disimpan, panel krisis tampil, dan insiden `JOURNAL` dicatat tanpa isi tulisan.
+- Menulis rasa syukur memberi hadiah biji teratai *jurnal* Dandani Kodo (+3, tetap maksimal sekali per hari).
 
 **Pantau Suasana Hati (`/mood`):** check-in harian (satu catatan per hari kalender Asia/Jakarta, bisa diisi/diubah hingga 30 hari ke belakang) berisi skala suasana hati 1–5, emosi, faktor yang memengaruhi, dan jurnal bebas. Membutuhkan consent `STORE_JOURNAL`; seluruh isi catatan (termasuk skor) disimpan terenkripsi, hanya tanggal yang plaintext.
 
@@ -72,12 +87,54 @@ Definisi tes ada di `backend/src/modules/discover/tests/`; menambah tes cukup de
 | Aksesori (maks. 3) | ★ pita, bunga, kupu-kupu, kacamata bulat, syal, kalung mutiara |
 | Latar | ★ kolam teratai, tanaman ilalang, lentera, bangku kayu; tema VIP Taman Sakura & Malam Kunang-kunang (**pratinjau saja**, belum dijual) |
 
-- **Biji teratai** hanya didapat dari kebiasaan sehat ringan, maksimal sekali per hari kalender Asia/Jakarta: check-in suasana hati (+5), jurnal atau memilih "Bersyukur" (+3), sesi game relaksasi (+3, maks. 2×/hari); pengguna baru mendapat 15. Hadiah harian pasti: satu item kecil gratis (dipilih deterministik per pengguna per hari), atau +4 biji bila semua item kecil sudah dimiliki. Tidak ada streak, tidak ada yang hilang, dan Kodo tidak pernah "sedih" karena pengguna absen; setelah ≥ 3 hari pergi pengguna disambut hangat.
+- **Biji teratai** hanya didapat dari kebiasaan sehat ringan, maksimal sekali per hari kalender Asia/Jakarta: check-in suasana hati (+5), jurnal, Toples Bersyukur, atau memilih "Bersyukur" (+3), sesi game relaksasi (+3, maks. 2×/hari); pengguna baru mendapat 15. Hadiah harian pasti: satu item kecil gratis (dipilih deterministik per pengguna per hari), atau +4 biji bila semua item kecil sudah dimiliki. Tidak ada streak, tidak ada yang hilang, dan Kodo tidak pernah "sedih" karena pengguna absen; setelah ≥ 3 hari pergi pengguna disambut hangat.
 - Item yang belum dimiliki bisa dicoba dulu; menukar biji selalu butuh konfirmasi kedua yang menyebut harga & sisa biji. Biji tidak bisa dibeli dengan uang dan tidak ada pembelian dalam aplikasi.
 - Ekspresi Kodo mengikuti check-in hari ini (seperti stiker mood); tanpa check-in Kodo tampil tenang. Ada saran dandanan sesuai suasana hati dan kalimat lembut yang tidak menilai penampilan.
 - *Mode foto* menyimpan/membagikan PNG 1080×1080 (Web Share API bila didukung). Ekspresi mood **tidak** ikut di foto kecuali pengguna mencentangnya.
 - Data di `FrogWardrobe` (bukan data kesehatan): saldo biji, kode item yang dimiliki, dan dandanan sebagai JSON (`{ body, face, outfit, hat, accessories, scene, theme }`). Server memvalidasi kepemilikan, slot, dan VIP (`games/wardrobe.catalog.ts`); hadiah & penukaran memakai update bersyarat yang atomik. Mencabut `STORE_JOURNAL` mengganti tanggal hadiah kebiasaan dengan tanggal pencabutan (biji & item tetap, dan hadiah kebiasaan tidak bisa diulang di hari yang sama); data ikut diunduh dan dihapus bersama akun.
 - Seni berlapis: tiap layer berukuran sama dan ditumpuk dengan `position: absolute`, memakai koordinat panggung `viewBox="-40 -62 200 200"` (tubuh Kodo di 0..120 × 0..100). PNG di `frontend/public/dandan/` adalah render 800×800 px dari kotak itu; item lain digambar sebagai SVG di `frontend/src/components/dandan/art.tsx`. Baju dipotong mengikuti siluet tubuh, lalu garis tubuh & tangan digambar ulang di atasnya.
+
+## Portal psikolog
+
+Halaman masuk (`/psychologist/login`) terpisah dari dasbor. Tidak ada data klien yang dimuat sebelum masuk berhasil, dan API hanya membuka data klien bila **akun disetujui untuk minimal satu layanan *dan* verifikasi dua langkah aktif** (`requireClientDataClearance`, dicek di setiap request & join Socket.IO). Psikolog baru tetap bisa masuk untuk melengkapi profil, layanan, dokumen, jam praktik, dan 2FA; dasbornya menampilkan status **"Menunggu verifikasi"** beserta daftar langkah yang belum selesai.
+
+**Halaman masuk:** email + kata sandi, tombol **Masuk**, tautan **Lupa kata sandi** (tautan sekali pakai 30 menit, token di fragmen URL `#token=` agar tidak masuk log server), lalu **verifikasi dua langkah** (TOTP RFC 6238 dari aplikasi autentikator; 10 kode cadangan sekali pakai; kode tidak bisa dipakai ulang). Akun non-psikolog ditolak di portal. Atur ulang kata sandi mencabut semua sesi, tetapi 2FA tetap diminta.
+
+| Fitur | Yang bisa dilakukan |
+|---|---|
+| **Agenda hari ini** (`/psychologist/dashboard`) | Kartu *Klien berikutnya*: nama, jam, sesi ke-berapa, status konfirmasi, tombol **Mulai sesi** (aktif 10 menit sebelum mulai s.d. 15 menit setelah selesai), **Terima**, **Jadwalkan ulang**. *Yang perlu disiapkan*: persetujuan layanan, tujuan konseling, tindak lanjut & perkembangan dari sesi sebelumnya, ringkasan pra-asesmen. Daftar sesi hari ini, janji yang menunggu konfirmasi, janji yang bentrok dengan waktu libur, dan catatan yang belum final |
+| **Jadwal & ketersediaan** | Jam praktik mingguan (WIB) → *Buka jadwal* 1–4 minggu (slot bentrok/libur dilewati), slot manual, **waktu libur** (slot kosong ditutup; janji yang terlanjur ada dilaporkan), buka lagi slot yang diblokir, terima & jadwalkan ulang janji. Server menolak slot/jadwal ulang yang bentrok dengan slot lain atau waktu libur |
+| **Klien saya** | Hanya klien yang punya sesi terkonfirmasi/selesai dengan psikolog tersebut (klien lain → 404). Persetujuan layanan, tujuan konseling yang disepakati (terenkripsi), dan riwayat sesi dengan psikolog itu saja |
+| **Catatan sesi** | Draf tersimpan otomatis. *Catatan internal* (observasi, perkembangan Membaik/Stabil/Perlu perhatian, tindak lanjut) hanya untuk psikolog dan terkunci setelah **Finalisasi**. *Ringkasan untuk klien* adalah teks terpisah yang baru terlihat oleh klien setelah **Bagikan** (lalu terkunci). Semua bagian terenkripsi |
+| **Privasi & keamanan** | Kunci otomatis setelah 10 menit tanpa aktivitas (peringatan 60 detik, sinkron antar-tab; refresh token dicabut, data klien dilepas dari halaman; buka kunci = kata sandi + 2FA). Server juga mengakhiri sesi psikolog/admin yang tidak aktif 30 menit dan membatasi umur sesi 12 jam. **Riwayat akses data klien** dari audit log. Pengingat email (H-1 & 1 jam) dan pemberitahuan janji baru/jadwal ulang/pembatalan hanya berisi waktu & tautan, tanpa nama, topik, atau isi konseling |
+
+**Persetujuan layanan (informed consent):** klien wajib menyetujuinya saat booking (consent `COUNSELING_SERVICE` per psikolog); booking lama bisa disetujui dari halaman booking. Pencabutan hanya bisa setelah sesi mendatang dengan psikolog itu dibatalkan. Bila psikolog menjadwalkan ulang, klien diberi tahu dan boleh membatalkan kapan saja sebelum sesi dengan pengembalian dana penuh. "Terima" adalah konfirmasi kehadiran psikolog; status booking tetap ditentukan pembayaran.
+
+### Layanan & Tarif
+
+Ruang Pulih memakai model **psikolog independen**: psikolog menentukan tarif konsultasinya sendiri di menu **Layanan & Tarif** (`/psychologist/services`), sedangkan admin hanya mengatur **biaya platform** (`/admin/pricing`). Logika harga ada di `backend/src/modules/pricing/`.
+
+| Aturan | Implementasi |
+|---|---|
+| Tarif per layanan, mode, dan durasi | Satu tarif = layanan (nonklinis/klinis) × Video/Chat × 30/45/60/90/120 menit, Rp0–Rp10.000.000. Tarif bisa disiapkan sebelum layanan disetujui, tetapi hanya tarif aktif dari layanan yang **disetujui** yang tampil ke klien dan bisa dipesan. Psikolog tanpa tarif aktif tidak tampil di daftar psikolog. Menghapus layanan juga menghapus tarifnya |
+| Biaya platform | Diatur admin: persen (maks. 30%) dan/atau nominal tetap (maks. Rp100.000), ditambahkan ke tagihan klien. Dihitung dalam rupiah bulat; sesi gratis tetap gratis. Perubahan tercatat di audit log |
+| Total sebelum konfirmasi | Klien memilih tarif → slot dengan durasi yang sama → ringkasan *Tarif psikolog + Biaya layanan platform = Total*, lalu tombol **Konfirmasi pemesanan · Rp …**. Browser mengirim total yang dilihat klien; bila tarif atau biaya berubah sementara itu, server menolak (409 `PRICE_CHANGED`) sebelum slot dikunci dan halaman menampilkan total baru |
+| Perubahan hanya untuk pemesanan baru | Booking menyimpan salinan layanan, mode, tarif psikolog, biaya platform, dan total. Mengubah, menonaktifkan, atau menghapus tarif (juga mengubah biaya platform) tidak mengubah booking yang sudah ada, termasuk yang belum dibayar. Jadwal ulang harus memakai slot dengan durasi yang sama |
+| Pembayaran | Midtrans menerima rincian dua item (sesi + biaya layanan platform). Ringkasan admin memisahkan pendapatan biaya platform dari pembayaran yang lunas |
+
+> Migrasi `20261130100000_session_rates` mengubah `pricePerSession` lama menjadi tarif Video & Chat 60 menit untuk setiap layanan yang sudah diajukan; booking lama diberi biaya platform Rp0.
+
+### Verifikasi profesi (Indonesia)
+
+Verifikasi memastikan dua hal: **pemilik akun benar orang yang tercantum di dokumen**, dan **ia berwenang memberikan layanan yang diajukan**. Email terverifikasi atau ijazah saja tidak cukup. Aturannya ada di `backend/src/modules/psychologists/verification.ts` (fungsi murni, diuji unit) dan dipakai baik oleh API admin maupun checklist di UI.
+
+| Yang diperiksa | Implementasi |
+|---|---|
+| Identitas pemohon | Nama akun = nama sesuai identitas resmi (dikunci setelah terverifikasi). Email harus terverifikasi lewat tautan. Admin mencatat **cara** pemeriksaan (panggilan video dengan identitas ditunjukkan langsung, kontak yang terdaftar di penerbit, atau e-KYC) dan bahwa nama cocok dengan dokumen. **Tidak ada unggahan KTP**; catatan yang berisi 16 digit (NIK) ditolak. UI admin memberi petunjuk kecocokan nama pemegang dokumen (abaikan gelar) |
+| Jenis layanan | Psikolog memilih *Layanan psikologi nonklinis* dan/atau *Praktik psikolog klinis*. Tiap layanan disetujui terpisah; hanya layanan yang disetujui yang tampil ke klien |
+| Nonklinis | STR dari HIMPSI **dan** SILP, atau SIPP lama (masa transisi) yang **wajib dikonfirmasi langsung ke penerbit**. Tautan [Direktori HIMPSI](https://himpsi.or.id/cari-psikolog) tersedia di UI admin |
+| Klinis | STR Psikolog Klinis dari Konsil Kesehatan Indonesia **dan** SIP yang mencantumkan tempat praktik. SILP tidak pernah memenuhi syarat klinis ([SE Dirjen SDMK No. 1596 Tahun 2026](https://www.ipkindonesia.or.id/media/2026/05/SE_Dirjen_SDMK_No_1596_Thn_2026_ttg_Penyelenggaraan_Registrasi_dan_Perizinan_Bagi_Psikolog_Klinis.pdf)) |
+| Setiap dokumen | Nomor (terenkripsi), nama pemegang, penerbit, masa berlaku, tempat praktik (SIP). Dokumen hanya dihitung bila disetujui dengan cara pemeriksaan tercatat (*dicocokkan di registri penerbit* atau *dikonfirmasi ke penerbit*) dan belum kedaluwarsa. Menolak dokumen yang menjadi dasar layanan yang sudah disetujui otomatis mengembalikan layanan itu ke status menunggu |
 
 ## Arsitektur
 
@@ -91,7 +148,8 @@ flowchart LR
   API -- HTTP --> LLM[(Ollama<br/>atau Claude API)]
   API -- REST --> Daily
   API -- REST + webhook --> MT
-  API -- private disk --> FS[(uploads/ STR, SIPP)]
+  API -- private disk --> FS[(uploads/ dokumen izin)]
+  API -- SMTP --> Mail[(Email: verifikasi, reset,<br/>pengingat tanpa isi sesi)]
 ```
 
 ```
@@ -101,12 +159,12 @@ PSIKOLOG/
 │  ├─ prisma/                  # schema.prisma, migrations/, seed.ts
 │  ├─ src/
 │  │  ├─ config/env.ts         # validasi env (zod)
-│  │  ├─ lib/                  # crypto, jwt, llm (Ollama/Claude), daily, midtrans, storage, audit
+│  │  ├─ lib/                  # crypto, jwt, totp, mailer, notifications, llm, daily, midtrans, storage, audit
 │  │  ├─ middleware/           # auth/RBAC, validate, rateLimit, upload, error
 │  │  ├─ modules/              # auth, users, consents, psychologists, bookings,
 │  │  │                        # payments, chat, video, ai, discover, mood, games, admin
 │  │  ├─ sockets/              # Socket.IO /chat
-│  │  └─ jobs/                 # pelepasan slot yang tidak dibayar
+│  │  └─ jobs/                 # pelepasan slot yang tidak dibayar, pengingat sesi
 │  ├─ tests/                   # Vitest (unit + HTTP)
 │  └─ Dockerfile
 └─ frontend/
@@ -160,12 +218,16 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"   # 
 **Memilih model Ollama.** Default `gemma3:4b` (bahasa Indonesia cukup baik, ringan untuk CPU). Tanpa GPU, satu balasan bisa memakan 20–60 detik; dengan RAM/GPU lebih besar gunakan model yang lebih kuat, mis. `gemma3:12b` atau `qwen2.5:7b`, lalu set `OLLAMA_MODEL`. Hindari model *reasoning* (mis. `qwen3`, `deepseek-r1`) karena proses berpikirnya menghabiskan batas token classifier. Untuk menyimpan model di drive lain, set variabel lingkungan Windows `OLLAMA_MODELS` (mis. `D:\ollama\models`) lalu restart Ollama.
 
 ### Alur uji manual
+Tanpa `SMTP_URL`, email (tautan verifikasi, atur ulang kata sandi, pengingat) dicetak di log backend saat `NODE_ENV=development`.
+
 1. Login admin (`SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`).
-2. Daftar sebagai **psikolog** → isi profil → unggah STR & SIPP.
-3. Admin → *Verifikasi* → verifikasi psikolog.
-4. Psikolog → *Jadwal* → tambah slot.
-5. Daftar sebagai **pengguna** → *Pra-asesmen* → *Cerita dengan AI* → *Cari psikolog* → booking → bayar (kartu uji sandbox Midtrans, mis. `4811 1111 1111 1114`, CVV `123`, OTP `112233`).
-6. Pada jam sesi, kedua pihak masuk *Ruang sesi* (chat + video).
+2. Daftar sebagai **psikolog** (`/register?role=PSYCHOLOGIST`) → buka tautan verifikasi email dari log → *Profil*: isi profil → *Layanan & Tarif*: pilih layanan & tambah tarif → *Dokumen izin*: unggah dokumen sesuai layanan (mis. STR HIMPSI + SILP) → *Privasi & keamanan*: aktifkan verifikasi dua langkah.
+3. Admin → *Verifikasi*: catat pemeriksaan identitas → setujui tiap dokumen dengan cara pemeriksaannya → setujui layanan (tombol aktif setelah semua syarat terpenuhi).
+4. Psikolog masuk lewat `/psychologist/login` (kata sandi + kode autentikator) → *Jadwal & ketersediaan*: atur jam praktik (durasi sesi sama dengan durasi tarif) → *Buka jadwal*. Opsional: admin → *Biaya platform*.
+5. Daftar sebagai **pengguna** → *Pra-asesmen* → *Cerita dengan AI* → *Cari psikolog* → pilih tarif & jadwal → periksa total → setujui persetujuan layanan → konfirmasi pemesanan → bayar (kartu uji sandbox Midtrans, mis. `4811 1111 1111 1114`, CVV `123`, OTP `112233`).
+6. Psikolog → *Agenda*: **Terima** janji, lihat *Yang perlu disiapkan*; pada jam sesi tekan **Mulai sesi** (chat + video), lalu tulis catatan, finalisasi, dan bagikan ringkasan ke klien.
+
+> Setelah migrasi `20261130000000_psychologist_workspace`, psikolog yang sebelumnya terverifikasi kembali berstatus *menunggu* (layanan nonklinis diajukan otomatis, dokumen masuk antrean lagi) dan perlu ditinjau ulang dengan aturan baru. Data, slot, dan booking tetap ada.
 
 Tanpa webhook publik, status pembayaran tetap diperbarui lewat tombol bayar (endpoint `/sync`). Untuk menguji webhook: `ngrok http 4000` lalu set *Payment Notification URL* Midtrans ke `https://<ngrok>/api/v1/payments/midtrans/notification`.
 
@@ -199,6 +261,11 @@ Tanpa webhook publik, status pembayaran tetap diperbarui lewat tombol bayar (end
 | `DAILY_API_KEY` | video | Tanpa ini video mengembalikan 503 |
 | `MIDTRANS_SERVER_KEY` | bayar | Server key (sandbox: `SB-Mid-server-...`) |
 | `MIDTRANS_IS_PRODUCTION` | – | `false` (sandbox) / `true` |
+| `APP_URL` | – | URL frontend untuk tautan di email; default origin pertama di `CORS_ORIGIN` |
+| `SMTP_URL` | email | mis. `smtps://user:pass@smtp.domain.id:465`. Kosong: email tidak dikirim (di `development` dicetak ke log) |
+| `MAIL_FROM` | – | Pengirim email, default `Ruang Pulih <no-reply@ruangpulih.local>` |
+| `STAFF_IDLE_TIMEOUT_MINUTES` | – | Sesi psikolog/admin berakhir di server bila tidak aktif selama ini (default `30`, minimal 16) |
+| `STAFF_REFRESH_TOKEN_TTL_HOURS` | – | Umur maksimum sesi psikolog/admin (default `12`) |
 
 ### Frontend (`frontend/.env.local`)
 
@@ -216,13 +283,13 @@ Tanpa webhook publik, status pembayaran tetap diperbarui lewat tombol bayar (end
 
 ```powershell
 cd backend
-npm test            # Vitest: 108 tes unit + HTTP, tanpa database (Prisma di-mock)
+npm test            # Vitest: 153 tes unit + HTTP, tanpa database (Prisma di-mock)
 npm run typecheck
 cd ../frontend
 npm run build       # type-check + build Next.js
 ```
 
-Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, statistik & tanggal jurnal suasana hati (zona Asia/Jakarta, hari beruntun, ajakan dukungan), consent/validasi/krisis jurnal (isi jurnal terenkripsi dan tidak masuk log insiden), sesi game relaksasi (consent, validasi, terenkripsi, efek sebelum/sesudah, ajakan dukungan saat sering "Sangat buruk", progres koleksi katak), Dandani Kodo (biji teratai sekali per hari tanpa menggagalkan check-in, hadiah harian, penukaran hanya untuk item terjangkau non-VIP, validasi dandanan & kepemilikan), signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), dan penolakan webhook palsu.
+Cakupan tes: enkripsi & rotasi kunci, deteksi kata kunci krisis (positif & negatif palsu), filter output AI, tanda tangan riwayat chat, skoring PHQ-9/GAD-7, skoring & validasi jawaban tes Temukan Dirimu, statistik & tanggal jurnal suasana hati (zona Asia/Jakarta, hari beruntun, ajakan dukungan), consent/validasi/krisis jurnal (isi jurnal terenkripsi dan tidak masuk log insiden), Toples Bersyukur (consent jurnal, catatan satu kata diterima, kertas tidak valid ditolak, hanya pemilik yang bisa membuka/menghapus, mencabut consent menghapus isi toples, krisis tanpa isi di log, toples penuh tanpa teks, kenangan acak dari hari sebelumnya), sesi game relaksasi (consent, validasi, terenkripsi, efek sebelum/sesudah, ajakan dukungan saat sering "Sangat buruk", progres koleksi katak), Dandani Kodo (biji teratai sekali per hari tanpa menggagalkan check-in, hadiah harian, penukaran hanya untuk item terjangkau non-VIP, validasi dandanan & kepemilikan), signature Midtrans, jendela sesi, autentikasi/RBAC, validasi input, batas ukuran body, consent AI, alur krisis (insiden dicatat tanpa isi pesan), penolakan webhook palsu, TOTP (vektor RFC 6238, toleransi jam, kode cadangan), login dua langkah (token tantangan bukan token akses, kode salah ditolak), portal psikolog menolak akun lain, gerbang data klien (belum disetujui / tanpa 2FA), atur ulang kata sandi tanpa membocorkan akun, aturan verifikasi izin (klinis tidak pernah lewat SILP, SIPP wajib konfirmasi penerbit, dokumen kedaluwarsa, identitas & email wajib), jam praktik WIB, catatan internal terkunci setelah final & klien hanya menerima ringkasan yang dibagikan, consent layanan saat booking, harga sesi (biaya platform dalam rupiah bulat, sesi gratis tetap gratis, total yang berubah ditolak sebelum slot dikunci, hanya tarif aktif dari layanan disetujui dengan durasi slot yang sama), NIK ditolak di catatan identitas, dan pengingat email tanpa nama/isi sesi.
 
 Belum otomatis (uji manual): integrasi nyata Ollama/Claude/Daily/Midtrans dan alur end-to-end dengan database.
 
@@ -230,14 +297,14 @@ Belum otomatis (uji manual): integrasi nyata Ollama/Claude/Daily/Midtrans dan al
 
 | Aspek | Implementasi |
 |---|---|
-| Autentikasi | JWT akses 15 menit (memori) + refresh token acak di cookie `httpOnly SameSite=Strict`, dirotasi, deteksi reuse |
-| RBAC | `requireRole()` di setiap route + cek kepemilikan resource (404 untuk resource milik orang lain) |
-| Enkripsi saat disimpan | AES-256-GCM per kolom: chat AI, pesan sesi, asesmen, ringkasan, jurnal suasana hati, sesi game relaksasi, catatan sesi, nomor STR/SIPP; rotasi kunci didukung |
+| Autentikasi | JWT akses 15 menit (memori) + refresh token acak di cookie `httpOnly SameSite=Strict`, dirotasi, deteksi reuse. Verifikasi dua langkah TOTP (wajib untuk psikolog yang membuka data klien; tersedia untuk semua peran) dengan kode cadangan ter-hash dan anti-replay. Lupa kata sandi lewat tautan sekali pakai; verifikasi email. Sesi psikolog/admin: kunci otomatis di UI (10 menit), idle timeout server (30 menit), umur maksimum 12 jam |
+| RBAC | `requireRole()` di setiap route + cek kepemilikan resource (404 untuk resource milik orang lain) + `requireClientDataClearance` (psikolog disetujui & 2FA aktif) untuk semua data klien, termasuk Socket.IO. Respons booking/data klien `Cache-Control: no-store` |
+| Enkripsi saat disimpan | AES-256-GCM per kolom: chat AI, pesan sesi, asesmen, ringkasan, jurnal suasana hati, sesi game relaksasi, catatan sesi (internal, rencana, ringkasan klien), tujuan konseling, nomor dokumen izin, secret TOTP; rotasi kunci didukung |
 | Enkripsi saat dikirim | HTTPS/WSS di produksi (cookie `Secure`, HSTS via helmet) |
-| Consent | `TERMS_PRIVACY`, `AI_PROCESSING`, `STORE_AI_CHAT`, `STORE_ASSESSMENT`, `STORE_JOURNAL`, `SHARE_ASSESSMENT` (per booking). Mencabut consent penyimpanan langsung menghapus datanya |
-| UU PDP | Minimisasi data (keluhan mentah dan jawaban per butir tes Temukan Dirimu tidak disimpan, Midtrans hanya menerima nama depan), hak akses (`GET /users/me/export`), hak hapus (`DELETE /users/me`), audit log untuk akses data sensitif |
+| Consent | `TERMS_PRIVACY`, `AI_PROCESSING`, `STORE_AI_CHAT`, `STORE_ASSESSMENT`, `STORE_JOURNAL`, `SHARE_ASSESSMENT` (per booking), `COUNSELING_SERVICE` (persetujuan layanan per psikolog). Mencabut consent penyimpanan langsung menghapus datanya |
+| UU PDP | Minimisasi data (keluhan mentah dan jawaban per butir tes Temukan Dirimu tidak disimpan, Midtrans hanya menerima nama depan, tidak ada salinan KTP untuk verifikasi psikolog, notifikasi tanpa isi sesi), hak akses (`GET /users/me/export`, termasuk ringkasan sesi yang dibagikan psikolog), hak hapus (`DELETE /users/me`), audit log untuk akses data sensitif yang juga ditampilkan ke psikolog sebagai *Riwayat akses data klien* |
 | Prompt injection | System prompt hanya di server, input disanitasi, tidak ada tool, riwayat chat tanpa simpan ditandatangani HMAC, output terstruktur JSON untuk classifier/ringkasan, filter output |
-| Rate limiting | Global 300/15 menit/IP, auth 5/menit, AI 20/menit/pengguna, chat sesi 10 pesan/10 detik |
+| Rate limiting | Global 300/15 menit/IP, auth 5/menit, kode 2FA 8 kegagalan/15 menit per akun, email (lupa kata sandi/verifikasi) 5/15 menit, AI 20/menit/pengguna, chat sesi 10 pesan/10 detik |
 | Validasi | zod di semua input; upload dicek magic bytes; body JSON maks. 100 KB |
 | Insiden krisis | Hanya metadata (sumber, pemicu, kategori, risiko); kontak pengguna ditampilkan ke admin atas permintaan dan dicatat di audit log |
 
@@ -274,15 +341,20 @@ Platform yang men-scale ke beberapa instance membutuhkan **Socket.IO Redis adapt
 - [ ] Backup kunci enkripsi terpisah dari backup database (kehilangan kunci = data tidak bisa dibaca)
 - [ ] `MIDTRANS_IS_PRODUCTION=true`, server/client key produksi, Notification URL Midtrans → `https://api.domain.id/api/v1/payments/midtrans/notification`
 - [ ] Domain Daily & API key produksi
-- [ ] Ganti password admin seed; aktifkan 2FA di dashboard pihak ketiga
+- [ ] Ganti password admin seed dan aktifkan verifikasi dua langkah untuk semua admin (*Keamanan akun*); aktifkan 2FA di dashboard pihak ketiga
+- [ ] `SMTP_URL`, `MAIL_FROM`, dan `APP_URL` produksi (tanpa SMTP, tautan lupa kata sandi/verifikasi dan pengingat tidak terkirim); atur SPF/DKIM domain pengirim
 - [ ] Monitoring log (pino JSON) & alert untuk insiden krisis `OPEN`
 - [ ] AI: jalankan Ollama di server yang sama/jaringan privat (jangan ekspos port 11434 ke publik) dan set `OLLAMA_BASE_URL`; atau gunakan `AI_PROVIDER=anthropic`
 - [ ] Tinjau kebijakan privasi, perjanjian pemrosesan data dengan Daily/Midtrans (dan Anthropic bila dipakai), dan kepatuhan UU PDP (termasuk transfer data lintas negara)
 
 ## Keterbatasan MVP
 - Refund diproses manual di dashboard Midtrans lalu ditandai di admin.
+- Pembayaran klien diterima platform; pencairan tarif psikolog masih manual (belum ada *split payment* atau laporan pencairan per psikolog). Mode aplikasi milik satu klinik (tarif ditetapkan manajemen lewat dasbor admin) belum tersedia.
 - Hapus akun mandiri hanya untuk peran pengguna; akun psikolog dihapus melalui admin/DB.
-- Notifikasi (email/WA) untuk booking, pengingat sesi, dan insiden krisis belum ada.
+- Notifikasi hanya lewat email (SMTP); WhatsApp/push belum ada, dan insiden krisis belum dikirim sebagai notifikasi.
+- Masa berlaku dokumen izin tidak dipantau otomatis setelah persetujuan; admin perlu meninjau ulang dokumen yang mendekati kedaluwarsa. Konfirmasi ke penerbit (HIMPSI/KKI/Dinas) dilakukan manual oleh admin; belum ada integrasi API registri.
+- Verifikasi dua langkah belum diwajibkan untuk admin (disarankan diaktifkan). Rate limit dan kunci antar-tab memakai memori/`localStorage`, belum dibagi antar-instance.
+- Jadwal ulang oleh psikolog langsung berlaku (klien diberi tahu dan boleh membatalkan dengan pengembalian dana penuh), belum ada alur usulan yang harus disetujui klien.
 - Classifier krisis bergantung pada ketersediaan model AI (Ollama/Claude); jika gagal, AI tidak membalas dan menampilkan info hotline.
 - Model lokal kecil (mis. `gemma3:4b`) kurang akurat dibanding model besar untuk classifier krisis dan kepatuhan aturan; lapisan kata kunci deterministik tetap berjalan lebih dulu. Uji kualitasnya sebelum produksi.
 - Belum ada tes E2E (Playwright) dan tes frontend.

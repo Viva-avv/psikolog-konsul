@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
-import { homePathFor } from '@/lib/api';
+import { homePathFor, loginPathFor } from '@/lib/api';
 import { Kodo } from '@/components/Kodo';
 
 const navLink =
@@ -36,8 +36,9 @@ export function Navbar() {
                 <span className="hidden max-w-40 truncate px-2 font-normal text-slate-500 md:inline">{user.fullName}</span>
                 <button
                   onClick={async () => {
+                    const target = loginPathFor(user.role);
                     await logout();
-                    router.push('/login');
+                    router.push(target);
                   }}
                   className="rounded-full px-3 py-1.5 text-slate-700 transition duration-200 hover:bg-blush hover:text-red-700"
                 >

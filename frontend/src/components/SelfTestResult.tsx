@@ -6,7 +6,7 @@ import { AiDisclaimer } from '@/components/AiDisclaimer';
 import { CrisisPanel } from '@/components/CrisisPanel';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { formatDateTime, formatRupiah } from '@/lib/format';
+import { formatDateTime, formatFromPrice } from '@/lib/format';
 import { useConsents } from '@/lib/use-consents';
 import type {
   BigFiveResult,
@@ -275,7 +275,7 @@ function Recommendations({ items }: { items: Recommendation[] }) {
                   <strong>{p.fullName}</strong> · {p.specializations.map((x) => x.name).join(', ')}
                 </span>
                 <span className="text-slate-500">
-                  {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatRupiah(p.pricePerSession)}
+                  {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(p.fromPrice)}
                 </span>
               </Link>
             </li>

@@ -3,6 +3,7 @@ import { prisma } from '../../lib/prisma';
 import { audit } from '../../lib/audit';
 import { logger } from '../../lib/logger';
 import { badRequest, notFound } from '../../lib/errors';
+import { notify, templates } from '../../lib/notifications';
 import { createSnapTransaction, getTransactionStatus, type MidtransStatus } from '../../lib/midtrans';
 import { findAccessible, getForViewer } from '../bookings/bookings.service';
 
@@ -22,10 +23,18 @@ export async function getOrCreateSnap(req: Request, bookingId: string) {
 
   // New order id per attempt: Midtrans rejects reused order ids after a failed payment.
   const orderId = `PSI-${b.id.slice(0, 8)}-${Date.now().toString(36)}`;
+  const sessionName = `Sesi konsultasi ${b.mode === 'VIDEO' ? 'video' : 'chat'}`;
+  // Amounts come from the booking snapshot, never from the current rate.
+  const items =
+    b.platformFee > 0 && b.sessionFee + b.platformFee === b.price
+      ? [
+          { id: 'SESSION', name: sessionName, price: b.sessionFee },
+          { id: 'PLATFORM_FEE', name: 'Biaya layanan platform', price: b.platformFee },
+        ]
+      : [{ id: 'SESSION', name: sessionName, price: b.price }];
   const snap = await createSnapTransaction({
     orderId,
-    amount: b.price,
-    itemName: `Sesi konsultasi ${b.mode === 'VIDEO' ? 'video' : 'chat'}`,
+    items,
     customerFirstName: b.user.fullName.split(' ')[0],
     expiryMinutes: Math.max(1, Math.floor(msLeft / 60_000)),
   });
@@ -68,7 +77,8 @@ export async function applyStatus(status: MidtransStatus) {
   const { id: bookingId, slotId } = payment.booking;
 
   if (isPaid) {
-    let outcome: 'confirmed' | 'reclaimed' | 'refund' | 'duplicate' = 'duplicate';
+    // Assigned inside the transaction callback; `as` keeps TypeScript from narrowing it to the initial value.
+    let outcome = 'duplicate' as 'confirmed' | 'reclaimed' | 'refund' | 'duplicate';
     await prisma.$transaction(async (tx) => {
       const settled = await tx.payment.updateMany({
         where: { id: payment.id, status: { not: 'SETTLED' } },
@@ -104,6 +114,13 @@ export async function applyStatus(status: MidtransStatus) {
     });
     if (outcome !== 'duplicate') {
       await audit(null, { action: `payment.settled.${outcome}`, entityType: 'Payment', entityId: payment.id });
+    }
+    if (outcome === 'confirmed' || outcome === 'reclaimed') {
+      const booked = await prisma.booking.findUnique({
+        where: { id: bookingId },
+        select: { slot: { select: { startAt: true } }, psychologist: { select: { user: { select: { email: true } } } } },
+      });
+      if (booked) void notify(booked.psychologist.user.email, templates.newBooking(booked.slot.startAt));
     }
     return;
   }

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { RequireRole } from '@/components/RequireRole';
 import { Kodo } from '@/components/Kodo';
+import { GratitudeJarCard } from '@/components/gratitude/GratitudeJarCard';
 import { useAuth } from '@/lib/auth-context';
 
 const MENU = [
@@ -82,6 +83,8 @@ export default function UserDashboardPage() {
             <Kodo className="h-24 w-28 shrink-0 drop-shadow-sm motion-safe:animate-kodo-bob sm:h-32 sm:w-36" />
           </div>
         </section>
+
+        <GratitudeJarCard />
 
         <nav aria-label="Menu" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {MENU.map((m) => (

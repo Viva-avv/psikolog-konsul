@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { RequireRole } from '@/components/RequireRole';
 import { AdminNav } from '@/components/AdminNav';
 import { api } from '@/lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatIdr } from '@/lib/format';
 
 interface Summary {
   periodDays: number;
@@ -13,6 +13,7 @@ interface Summary {
   psychologistsByVerification: Record<string, number>;
   bookingsByStatus: Record<string, number>;
   revenueSettled: number;
+  platformFeesSettled: number;
   pendingRefunds: number;
   openCrisisIncidents: number;
   crisisIncidentsByRisk: Record<string, number>;
@@ -77,8 +78,14 @@ function Overview() {
           href="/admin/verification"
         />
         <Stat label="Refund tertunda" value={data.pendingRefunds} href="/admin/refunds" alert={data.pendingRefunds > 0} />
-        <Stat label={`Pendapatan ${data.periodDays} hari`} value={formatRupiah(data.revenueSettled)} />
+        <Stat label={`Pendapatan ${data.periodDays} hari`} value={formatIdr(data.revenueSettled)} />
       </div>
+      <p className="-mt-2 text-sm text-slate-600">
+        Dari pendapatan tersebut, {formatIdr(data.platformFeesSettled)} adalah biaya platform; sisanya tarif psikolog.{' '}
+        <Link href="/admin/pricing" className="text-teal-700 hover:underline">
+          Atur biaya platform
+        </Link>
+      </p>
       <div className="grid gap-4 md:grid-cols-3">
         <Breakdown title="Pengguna per role" data={data.usersByRole} />
         <Breakdown title={`Booking ${data.periodDays} hari (status)`} data={data.bookingsByStatus} />

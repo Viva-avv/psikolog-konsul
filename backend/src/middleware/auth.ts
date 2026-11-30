@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Role } from '@prisma/client';
 import { verifyAccessToken } from '../lib/jwt';
 import { prisma } from '../lib/prisma';
-import { forbidden, unauthorized } from '../lib/errors';
+import { AppError, forbidden, unauthorized } from '../lib/errors';
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   const header = req.headers.authorization;
@@ -39,3 +39,27 @@ export const requireRole =
     if (!roles.includes(req.user.role)) return next(forbidden());
     next();
   };
+
+/**
+ * Psychologists may sign in and complete their profile at any time, but client data only opens once the account is
+ * approved for at least one service AND protected by two-step verification. Checked on every request, so a
+ * rejection or disabling 2FA takes effect immediately.
+ */
+export async function assertClientDataClearance(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { totpEnabledAt: true, psychologistProfile: { select: { verificationStatus: true } } },
+  });
+  if (user?.psychologistProfile?.verificationStatus !== 'VERIFIED') {
+    throw new AppError(403, 'VERIFICATION_REQUIRED', 'Data klien baru bisa dibuka setelah akun Anda disetujui');
+  }
+  if (!user.totpEnabledAt) {
+    throw new AppError(403, 'TWO_FACTOR_REQUIRED', 'Aktifkan verifikasi dua langkah untuk membuka data klien');
+  }
+}
+
+/** No-op for other roles; mount after `authenticate`. */
+export async function requireClientDataClearance(req: Request, _res: Response, next: NextFunction) {
+  if (req.user?.role === 'PSYCHOLOGIST') await assertClientDataClearance(req.user.id);
+  next();
+}

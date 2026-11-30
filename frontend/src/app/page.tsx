@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { GratitudeJarTeaser } from '@/components/gratitude/GratitudeJarTeaser';
 
 export default function HomePage() {
   return (
@@ -25,6 +26,7 @@ export default function HomePage() {
           Tes mandiri gratis tanpa perlu daftar: tipe kepribadian, trauma masa lalu, patah hati, dan bahasa cinta.
         </p>
       </Link>
+      <GratitudeJarTeaser />
     </section>
   );
 }

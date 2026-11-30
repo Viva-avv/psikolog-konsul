@@ -34,17 +34,18 @@ export type MidtransStatus = z.infer<typeof midtransStatusSchema>;
 
 export async function createSnapTransaction(p: {
   orderId: string;
-  amount: number;
-  itemName: string;
+  /** Line items; gross_amount is their sum, so they must add up to what the client was quoted. */
+  items: Array<{ id: string; name: string; price: number }>;
   customerFirstName: string;
   expiryMinutes: number;
 }) {
+  const grossAmount = p.items.reduce((sum, i) => sum + i.price, 0);
   const res = await fetch(`${urls().snap}/transactions`, {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({
-      transaction_details: { order_id: p.orderId, gross_amount: p.amount },
-      item_details: [{ id: 'SESSION', price: p.amount, quantity: 1, name: p.itemName.slice(0, 50) }],
+      transaction_details: { order_id: p.orderId, gross_amount: grossAmount },
+      item_details: p.items.map((i) => ({ id: i.id, price: i.price, quantity: 1, name: i.name.slice(0, 50) })),
       // Data minimization: only a first name is sent to the payment processor.
       customer_details: { first_name: p.customerFirstName.slice(0, 50) },
       expiry: { unit: 'minutes', duration: p.expiryMinutes },

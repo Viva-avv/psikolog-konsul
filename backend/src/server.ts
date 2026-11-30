@@ -4,6 +4,7 @@ import { createApp } from './app';
 import { prisma } from './lib/prisma';
 import { logger } from './lib/logger';
 import { startHoldExpiryJob } from './jobs/expireHolds';
+import { startReminderJob } from './jobs/sessionReminders';
 import { initSockets } from './sockets';
 
 const server = http.createServer(createApp());
@@ -12,6 +13,7 @@ initSockets(server);
 server.listen(env.PORT, () => {
   logger.info(`API listening on http://localhost:${env.PORT}`);
   startHoldExpiryJob();
+  startReminderJob();
 });
 
 async function shutdown(signal: string) {

@@ -8,10 +8,10 @@ import { unauthorized } from '../../lib/errors';
 
 /** UU PDP right of access: everything stored about the user, decrypted, in one JSON document. */
 export async function exportData(req: Request, userId: string) {
-  const [user, consents, bookings, assessments, summaries, selfTests, moodEntries, relaxSessions, wardrobe, conversations, sentMessages] = await Promise.all([
+  const [user, consents, bookings, assessments, summaries, selfTests, moodEntries, relaxSessions, gratitudeNotes, wardrobe, conversations, sentMessages, sessionSummaries] = await Promise.all([
     prisma.user.findUniqueOrThrow({
       where: { id: userId },
-      select: { id: true, email: true, fullName: true, role: true, createdAt: true },
+      select: { id: true, email: true, fullName: true, role: true, createdAt: true, emailVerifiedAt: true, totpEnabledAt: true },
     }),
     prisma.consent.findMany({
       where: { userId },
@@ -24,6 +24,9 @@ export async function exportData(req: Request, userId: string) {
         status: true,
         mode: true,
         price: true,
+        sessionFee: true,
+        platformFee: true,
+        service: true,
         createdAt: true,
         slot: { select: { startAt: true, endAt: true } },
         psychologist: { select: { user: { select: { fullName: true } } } },
@@ -35,9 +38,16 @@ export async function exportData(req: Request, userId: string) {
     prisma.selfTestResult.findMany({ where: { userId } }),
     prisma.moodEntry.findMany({ where: { userId }, orderBy: { entryDate: 'asc' } }),
     prisma.relaxSession.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
+    prisma.gratitudeNote.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } }),
     prisma.frogWardrobe.findUnique({ where: { userId } }),
     prisma.aiConversation.findMany({ where: { userId }, include: { messages: { orderBy: { createdAt: 'asc' } } } }),
     prisma.chatMessage.findMany({ where: { senderId: userId }, orderBy: { createdAt: 'asc' } }),
+    // Summaries psychologists shared with the user (internal clinical notes are not the user's to export).
+    prisma.sessionNote.findMany({
+      where: { booking: { userId }, sharedAt: { not: null } },
+      select: { bookingId: true, sharedAt: true, clientSummaryEnc: true },
+      orderBy: { sharedAt: 'asc' },
+    }),
   ]);
 
   await audit(req, { action: 'user.export', entityType: 'User', entityId: userId });
@@ -51,6 +61,9 @@ export async function exportData(req: Request, userId: string) {
       status: b.status,
       mode: b.mode,
       price: b.price,
+      sessionFee: b.sessionFee,
+      platformFee: b.platformFee,
+      service: b.service,
       createdAt: b.createdAt,
       startAt: b.slot.startAt,
       endAt: b.slot.endAt,
@@ -67,6 +80,7 @@ export async function exportData(req: Request, userId: string) {
       ...decryptJson<object>(m.contentEnc),
     })),
     relaxSessions: relaxSessions.map((r) => ({ createdAt: r.createdAt, ...decryptJson<object>(r.contentEnc) })),
+    gratitudeNotes: gratitudeNotes.map((g) => ({ createdAt: g.createdAt, ...decryptJson<object>(g.contentEnc) })),
     frogWardrobe: wardrobe,
     aiConversations: conversations.map((c) => ({
       id: c.id,
@@ -78,6 +92,11 @@ export async function exportData(req: Request, userId: string) {
       bookingId: m.bookingId,
       content: decrypt(m.contentEnc),
       createdAt: m.createdAt,
+    })),
+    sessionSummariesFromPsychologist: sessionSummaries.map((s) => ({
+      bookingId: s.bookingId,
+      sharedAt: s.sharedAt,
+      summary: s.clientSummaryEnc ? decrypt(s.clientSummaryEnc) : '',
     })),
   };
 }
@@ -111,9 +130,11 @@ export async function deleteAccount(req: Request, userId: string, password: stri
     await tx.selfTestResult.deleteMany({ where: { userId } });
     await tx.moodEntry.deleteMany({ where: { userId } });
     await tx.relaxSession.deleteMany({ where: { userId } });
+    await tx.gratitudeNote.deleteMany({ where: { userId } });
     await tx.frogWardrobe.deleteMany({ where: { userId } });
     await tx.chatMessage.deleteMany({ where: { senderId: userId } });
     await tx.refreshToken.deleteMany({ where: { userId } });
+    await tx.authToken.deleteMany({ where: { userId } });
     await tx.consent.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } });
     await tx.crisisIncident.updateMany({ where: { userId }, data: { userId: null } });
 
@@ -123,6 +144,11 @@ export async function deleteAccount(req: Request, userId: string, password: stri
         email: `deleted+${userId}@deleted.invalid`,
         fullName: 'Pengguna terhapus',
         passwordHash: await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 4),
+        emailVerifiedAt: null,
+        totpSecretEnc: null,
+        totpEnabledAt: null,
+        totpLastStep: null,
+        recoveryCodeHashes: [],
         status: 'DELETED',
         deletedAt: now,
       },

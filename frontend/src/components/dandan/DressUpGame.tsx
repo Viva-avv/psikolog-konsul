@@ -196,7 +196,7 @@ export function DressUpGame() {
 
   const habits = [
     { done: view.today.checkIn, label: 'Catat suasana hati hari ini', reward: `+${view.rewards.checkIn}`, href: '/mood' },
-    { done: view.today.journal, label: 'Tulis jurnal atau pilih perasaan "Bersyukur"', reward: `+${view.rewards.journal}`, href: '/mood' },
+    { done: view.today.journal, label: 'Isi Toples Bersyukur, tulis jurnal, atau pilih perasaan "Bersyukur"', reward: `+${view.rewards.journal}`, href: '/dashboard' },
     {
       done: view.today.relax >= view.rewards.relaxPerDay,
       label: `Main game relaksasi, misalnya satu sesi napas (${view.today.relax}/${view.rewards.relaxPerDay} hari ini)`,

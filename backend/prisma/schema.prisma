@@ -27,15 +27,53 @@ enum VerificationStatus {
   REJECTED
 }
 
+// Professional licences. Which ones are required depends on the requested ServiceType
+// (see src/modules/psychologists/verification.ts).
 enum DocumentType {
-  STR
-  SIPP
+  STR_HIMPSI // Surat Tanda Registrasi from HIMPSI (non-clinical psychological services)
+  SILP // Surat Izin Layanan Psikologi
+  SIPP // Legacy licence still valid during the transition period: must be confirmed with the issuer
+  STR_KKI // STR Psikolog Klinis from Konsil Kesehatan Indonesia
+  SIP // Surat Izin Praktik for a specific practice place (clinical)
 }
 
 enum DocumentStatus {
   PENDING
   APPROVED
   REJECTED
+}
+
+enum DocumentCheckMethod {
+  REGISTRY_LOOKUP // Looked up in the issuer's public registry (e.g. HIMPSI directory)
+  ISSUER_CONFIRMATION // Confirmed directly with the issuer
+}
+
+// How the admin confirmed the account owner is the person named on the documents. No ID copy is stored.
+enum IdentityCheckMethod {
+  VIDEO_CALL
+  REGISTERED_CONTACT
+  EKYC_PROVIDER
+}
+
+enum ServiceType {
+  NON_CLINICAL
+  CLINICAL
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+enum NoteStatus {
+  DRAFT
+  FINAL
 }
 
 enum SlotStatus {
@@ -98,6 +136,8 @@ enum ConsentType {
   STORE_ASSESSMENT
   SHARE_ASSESSMENT
   STORE_JOURNAL
+  // Informed consent to receive counselling from one psychologist (scopeRef = PsychologistProfile.id).
+  COUNSELING_SERVICE
 }
 
 enum CrisisSource {
@@ -137,16 +177,25 @@ enum DeletionStatus {
 }
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique
-  passwordHash String
-  role         Role       @default(USER)
-  fullName     String
-  status       UserStatus @default(ACTIVE)
-  deletedAt    DateTime?
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id                 String     @id @default(uuid()) @db.Uuid
+  email              String     @unique
+  passwordHash       String
+  role               Role       @default(USER)
+  fullName           String
+  status             UserStatus @default(ACTIVE)
+  emailVerifiedAt    DateTime?
+  // TOTP two-step verification: the secret is stored during setup and only enforced once totpEnabledAt is set.
+  totpSecretEnc      String?
+  totpEnabledAt      DateTime?
+  // Last accepted TOTP time step, so a code cannot be replayed.
+  totpLastStep       Int?
+  recoveryCodeHashes String[]   @default([])
+  deletedAt          DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
+  authTokens          AuthToken[]
+  clientRecords       ClientRecord[]
   psychologistProfile PsychologistProfile?  @relation("ProfileOwner")
   verifiedProfiles    PsychologistProfile[] @relation("ProfileVerifier")
   refreshTokens       RefreshToken[]
@@ -158,6 +207,7 @@ model User {
   selfTestResults     SelfTestResult[]
   moodEntries         MoodEntry[]
   relaxSessions       RelaxSession[]
+  gratitudeNotes      GratitudeNote[]
   frogWardrobe        FrogWardrobe?
   chatMessages        ChatMessage[]
   crisisIncidents     CrisisIncident[]      @relation("IncidentUser")
@@ -181,28 +231,98 @@ model RefreshToken {
   @@index([userId])
 }
 
-model PsychologistProfile {
-  id                 String             @id @default(uuid()) @db.Uuid
-  userId             String             @unique @db.Uuid
-  title              String?
-  bio                String?
-  yearsExperience    Int                @default(0)
-  pricePerSession    Int                @default(0)
-  verificationStatus VerificationStatus @default(PENDING)
-  verifiedById       String?            @db.Uuid
-  verifiedAt         DateTime?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+// One-time links sent by email (email verification, password reset). Only the hash is stored.
+model AuthToken {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @db.Uuid
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
 
-  user            User                        @relation("ProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
-  verifiedBy      User?                       @relation("ProfileVerifier", fields: [verifiedById], references: [id])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+}
+
+model PsychologistProfile {
+  id                  String               @id @default(uuid()) @db.Uuid
+  userId              String               @unique @db.Uuid
+  title               String?
+  bio                 String?
+  yearsExperience     Int                  @default(0)
+  verificationStatus  VerificationStatus   @default(PENDING)
+  verifiedById        String?              @db.Uuid
+  verifiedAt          DateTime?
+  // Identity check result only (who/how/when); copies of ID cards are never stored.
+  identityCheckMethod IdentityCheckMethod?
+  identityCheckNote   String?
+  identityCheckedAt   DateTime?
+  identityCheckedById String?              @db.Uuid
+  /// Weekly practice hours in WIB: { sessionMinutes, breakMinutes, windows: [{ weekday, start, end }] }
+  practiceHours       Json?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  user            User                         @relation("ProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
+  verifiedBy      User?                        @relation("ProfileVerifier", fields: [verifiedById], references: [id])
   specializations PsychologistSpecialization[]
+  services        PsychologistService[]
   documents       VerificationDocument[]
   slots           AvailabilitySlot[]
+  timeOffs        TimeOff[]
   bookings        Booking[]
   sessionNotes    SessionNote[]
+  clientRecords   ClientRecord[]
 
   @@index([verificationStatus])
+}
+
+// Services the psychologist applied for. Each one is approved separately, against the licences it requires.
+model PsychologistService {
+  psychologistId String       @db.Uuid
+  type           ServiceType
+  status         ReviewStatus @default(PENDING)
+  reviewNote     String?
+  reviewedById   String?      @db.Uuid
+  reviewedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  psychologist PsychologistProfile @relation(fields: [psychologistId], references: [id], onDelete: Cascade)
+  rates        SessionRate[]
+
+  @@id([psychologistId, type])
+}
+
+// Independent model: each psychologist sets their own rate per service × mode × duration. Rates hang off the
+// service, so only rates of APPROVED services are bookable, and removing a service removes its rates.
+// Bookings snapshot the amounts, so editing a rate only affects new bookings.
+model SessionRate {
+  id              String      @id @default(uuid()) @db.Uuid
+  psychologistId  String      @db.Uuid
+  service         ServiceType
+  mode            SessionMode
+  durationMinutes Int
+  // IDR, paid to the psychologist; the platform fee is added on top for the client.
+  price           Int
+  active          Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  serviceEntry PsychologistService @relation(fields: [psychologistId, service], references: [psychologistId, type], onDelete: Cascade)
+  bookings     Booking[]
+
+  @@unique([psychologistId, service, mode, durationMinutes])
+}
+
+// Single row (id = 1). Platform fee added to the client's bill: round(rate × feePercentBps / 10000) + feeFlat.
+model PlatformSettings {
+  id            Int      @id @default(1)
+  feePercentBps Int      @default(0)
+  feeFlat       Int      @default(0)
+  updatedById   String?  @db.Uuid
+  updatedAt     DateTime @updatedAt
 }
 
 model Specialization {
@@ -223,16 +343,24 @@ model PsychologistSpecialization {
 }
 
 model VerificationDocument {
-  id             String         @id @default(uuid()) @db.Uuid
-  psychologistId String         @db.Uuid
+  id             String               @id @default(uuid()) @db.Uuid
+  psychologistId String               @db.Uuid
   type           DocumentType
   numberEnc      String
-  fileKey        String         @unique
+  // Name printed on the document, matched against the account's legal name.
+  holderName     String?
+  issuer         String?
+  // Practice place the licence is valid for (required for SIP).
+  practicePlace  String?
+  fileKey        String               @unique
   mimeType       String
   expiresAt      DateTime?
-  status         DocumentStatus @default(PENDING)
+  status         DocumentStatus       @default(PENDING)
   reviewNote     String?
-  createdAt      DateTime       @default(now())
+  checkMethod    DocumentCheckMethod?
+  checkedById    String?              @db.Uuid
+  checkedAt      DateTime?
+  createdAt      DateTime             @default(now())
 
   psychologist PsychologistProfile @relation(fields: [psychologistId], references: [id], onDelete: Cascade)
 
@@ -254,6 +382,20 @@ model AvailabilitySlot {
   @@index([status, startAt])
 }
 
+// Blocked time (leave, holidays). No slot can be opened or booked inside it.
+model TimeOff {
+  id             String   @id @default(uuid()) @db.Uuid
+  psychologistId String   @db.Uuid
+  startAt        DateTime
+  endAt          DateTime
+  label          String?
+  createdAt      DateTime @default(now())
+
+  psychologist PsychologistProfile @relation(fields: [psychologistId], references: [id], onDelete: Cascade)
+
+  @@index([psychologistId, startAt])
+}
+
 model Booking {
   id              String        @id @default(uuid()) @db.Uuid
   userId          String        @db.Uuid
@@ -262,17 +404,29 @@ model Booking {
   slotId          String        @db.Uuid
   mode            SessionMode   @default(VIDEO)
   status          BookingStatus @default(PENDING_PAYMENT)
-  // Price snapshot at booking time (IDR).
+  // Snapshot at booking time (IDR); later rate or fee changes never touch existing bookings.
+  // price = total the client pays = sessionFee (psychologist's rate) + platformFee.
   price           Int           @default(0)
+  sessionFee      Int           @default(0)
+  platformFee     Int           @default(0)
+  service         ServiceType?
+  rateId          String?       @db.Uuid
   sharedSummaryId String?       @db.Uuid
   videoRoomUrl    String?       @unique
   holdExpiresAt   DateTime?
+  // Psychologist confirmed they will attend ("Terima").
+  acceptedAt      DateTime?
+  // Set when the psychologist moved the session; the client may then cancel with a full refund until it starts.
+  rescheduledAt   DateTime?
+  // 0 = none, 1 = day-before reminder sent, 2 = hour-before reminder sent.
+  reminderStage   Int           @default(0)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   user          User                @relation(fields: [userId], references: [id])
   psychologist  PsychologistProfile @relation(fields: [psychologistId], references: [id])
   slot          AvailabilitySlot    @relation(fields: [slotId], references: [id])
+  rate          SessionRate?        @relation(fields: [rateId], references: [id], onDelete: SetNull)
   sharedSummary AssessmentSummary?  @relation(fields: [sharedSummaryId], references: [id], onDelete: SetNull)
   payment       Payment?
   messages      ChatMessage[]
@@ -317,18 +471,41 @@ model ChatMessage {
   @@index([bookingId, createdAt])
 }
 
+// Clinical record of one session. Kept (with the anonymised booking) when the client deletes their account.
 model SessionNote {
-  id             String   @id @default(uuid()) @db.Uuid
-  bookingId      String   @db.Uuid
-  psychologistId String   @db.Uuid
-  contentEnc     String
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id               String     @id @default(uuid()) @db.Uuid
+  bookingId        String     @db.Uuid
+  psychologistId   String     @db.Uuid
+  // Internal note: psychologist only.
+  contentEnc       String
+  // Internal { progress, followUp }: psychologist only.
+  planEnc          String?
+  // Written for the client; the client can read it only after sharedAt is set.
+  clientSummaryEnc String?
+  status           NoteStatus @default(DRAFT)
+  finalizedAt      DateTime?
+  sharedAt         DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   booking      Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   psychologist PsychologistProfile @relation(fields: [psychologistId], references: [id], onDelete: Cascade)
 
   @@unique([bookingId, psychologistId])
+}
+
+// Psychologist-maintained record per client (agreed counselling goals). Clinical record: psychologist only.
+model ClientRecord {
+  psychologistId String   @db.Uuid
+  clientId       String   @db.Uuid
+  goalsEnc       String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  psychologist PsychologistProfile @relation(fields: [psychologistId], references: [id], onDelete: Cascade)
+  client       User                @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@id([psychologistId, clientId])
 }
 
 model AiConversation {
@@ -399,6 +576,20 @@ model MoodEntry {
 // One played relaxation game ("Ruang Main Katak"). The game, mood before/after and duration are inside
 // contentEnc; only the timestamp is plaintext so sessions can be ranged. Covered by the STORE_JOURNAL consent.
 model RelaxSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  contentEnc String
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+// "Toples Bersyukur": one small gratitude note. The text and the chosen paper (shape, colour) are inside
+// contentEnc; only the timestamp is plaintext so the jar can be ordered. Readable only by its owner (never by
+// psychologists or admins) and covered by the STORE_JOURNAL consent.
+model GratitudeNote {
   id         String   @id @default(uuid()) @db.Uuid
   userId     String   @db.Uuid
   contentEnc String

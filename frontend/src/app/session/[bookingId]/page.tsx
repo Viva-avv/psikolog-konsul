@@ -4,21 +4,16 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { RequireRole } from '@/components/RequireRole';
+import { IdleLock } from '@/components/IdleLock';
 import { SessionChat } from '@/components/SessionChat';
 import { VideoPanel } from '@/components/VideoPanel';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime, formatTime } from '@/lib/format';
+import { useNow } from '@/lib/use-now';
 import type { Booking } from '@/lib/types';
 
-function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
-}
+const KEEP_ALIVE_MS = 5 * 60_000;
 
 function SessionRoom() {
   const { bookingId } = useParams<{ bookingId: string }>();
@@ -33,20 +28,31 @@ function SessionRoom() {
       .catch((e: Error) => setError(e.message));
   }, [bookingId]);
 
+  const isOpen =
+    booking?.status === 'CONFIRMED' &&
+    now >= new Date(booking.sessionOpensAt).getTime() &&
+    now <= new Date(booking.sessionClosesAt).getTime();
+  const isPsychologist = user?.role === 'PSYCHOLOGIST';
+
+  // A video call happens inside the Daily iframe, so the page sees no activity: keep the (idle-limited) psychologist
+  // session alive while the room is open, so notes can be written right after.
+  useEffect(() => {
+    if (!isPsychologist || !isOpen) return;
+    const t = setInterval(() => void api('/users/me').catch(() => undefined), KEEP_ALIVE_MS);
+    return () => clearInterval(t);
+  }, [isPsychologist, isOpen]);
+
   if (!booking) return <p className="text-sm text-slate-500">{error ?? 'Memuat...'}</p>;
   if (!['CONFIRMED', 'COMPLETED'].includes(booking.status)) {
     return <p className="text-sm text-slate-600">Ruang sesi tersedia setelah booking terkonfirmasi.</p>;
   }
 
-  const isOpen =
-    booking.status === 'CONFIRMED' &&
-    now >= new Date(booking.sessionOpensAt).getTime() &&
-    now <= new Date(booking.sessionClosesAt).getTime();
-  const counterpart = user?.role === 'PSYCHOLOGIST' ? booking.client?.fullName : booking.psychologist.fullName;
-  const backHref = user?.role === 'PSYCHOLOGIST' ? `/psychologist/clients/${booking.id}` : `/bookings/${booking.id}`;
+  const counterpart = isPsychologist ? booking.client?.fullName : booking.psychologist.fullName;
+  const backHref = isPsychologist ? `/psychologist/sessions/${booking.id}` : `/bookings/${booking.id}`;
 
   return (
     <div className="space-y-4">
+      <IdleLock enabled={isPsychologist && !isOpen} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold">Sesi dengan {counterpart}</h1>

@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { ServiceBadges } from '@/components/ServiceBadges';
 import { api } from '@/lib/api';
-import { formatRupiah } from '@/lib/format';
+import { formatFromPrice } from '@/lib/format';
 import type { Paginated, Psychologist, Specialization } from '@/lib/types';
 
 export default function PsychologistListPage() {
@@ -46,8 +47,9 @@ export default function PsychologistListPage() {
             <h2 className="font-semibold">{p.fullName}</h2>
             {p.title && <p className="text-sm text-slate-500">{p.title}</p>}
             <p className="mt-2 text-sm text-slate-600">
-              {p.yearsExperience} tahun pengalaman · {formatRupiah(p.pricePerSession)}/sesi
+              {p.yearsExperience} tahun pengalaman · {formatFromPrice(p.fromPrice)}/sesi
             </p>
+            <ServiceBadges services={p.services} />
             <div className="mt-3 flex flex-wrap gap-1">
               {p.specializations.map((s) => (
                 <span key={s.id} className="rounded-full bg-teal-50 px-2 py-0.5 text-xs text-teal-800">

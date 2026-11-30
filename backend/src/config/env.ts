@@ -31,6 +31,14 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Frontend base URL for links in emails; defaults to the first CORS origin.
+  APP_URL: z.string().url().optional(),
+  // e.g. smtps://user:pass@smtp.example.com:465. Empty: emails are not sent (logged in development only).
+  SMTP_URL: z.string().optional(),
+  MAIL_FROM: z.string().min(3).default('Ruang Pulih <no-reply@ruangpulih.local>'),
+  // Psychologist/admin sessions: refresh tokens unused for this long are rejected, and expire after the TTL.
+  STAFF_IDLE_TIMEOUT_MINUTES: z.coerce.number().int().min(16).default(30),
+  STAFF_REFRESH_TOKEN_TTL_HOURS: z.coerce.number().int().positive().default(12),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -42,5 +50,6 @@ if (!parsed.success) {
 export const env = {
   ...parsed.data,
   corsOrigins: parsed.data.CORS_ORIGIN.split(',').map((o) => o.trim()),
+  appUrl: (parsed.data.APP_URL ?? parsed.data.CORS_ORIGIN.split(',')[0].trim()).replace(/\/$/, ''),
   isProd: parsed.data.NODE_ENV === 'production',
 };

@@ -61,6 +61,7 @@ export async function revoke(req: Request, userId: string, type: UserManagedCons
     if (type === 'STORE_JOURNAL') {
       await tx.moodEntry.deleteMany({ where: { userId } });
       await tx.relaxSession.deleteMany({ where: { userId } });
+      await tx.gratitudeNote.deleteMany({ where: { userId } });
       // Kodo's seeds and items stay (no penalty). The reward dates reveal check-in days, so they are overwritten
       // with the revoke day (already known from Consent.revokedAt), which also stops same-day re-earning.
       const today = toDbDate(localDate());

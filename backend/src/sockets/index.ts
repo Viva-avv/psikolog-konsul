@@ -7,6 +7,7 @@ import { verifyAccessToken } from '../lib/jwt';
 import { prisma } from '../lib/prisma';
 import { logger } from '../lib/logger';
 import { AppError } from '../lib/errors';
+import { assertClientDataClearance } from '../middleware/auth';
 import { postMessage, requireChatAccess } from '../modules/chat/session-chat.service';
 
 interface SocketData {
@@ -70,6 +71,7 @@ export function initSockets(server: HttpServer) {
       'booking:join',
       handle(socket, async (payload, data) => {
         const { bookingId } = joinSchema.parse(payload);
+        if (data.user.role === 'PSYCHOLOGIST') await assertClientDataClearance(data.user.id);
         await requireChatAccess(data.user, bookingId);
         data.joined.add(bookingId);
         await socket.join(room(bookingId));
@@ -90,6 +92,7 @@ export function initSockets(server: HttpServer) {
       handle(socket, async (payload, data) => {
         const { bookingId, content } = sendSchema.parse(payload);
         if (!data.joined.has(bookingId)) throw new AppError(403, 'FORBIDDEN', 'Belum bergabung ke ruang sesi');
+        if (data.user.role === 'PSYCHOLOGIST') await assertClientDataClearance(data.user.id);
 
         const now = Date.now();
         data.sentAt = data.sentAt.filter((t) => now - t < RATE_WINDOW_MS);

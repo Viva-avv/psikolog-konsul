@@ -6,7 +6,11 @@ import { audit } from '../../lib/audit';
 import { saveFile } from '../../lib/storage';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors';
 import { BOOKING_MIN_LEAD_MINUTES } from '../bookings/bookings.schema';
-import type { CreateSlotsInput, DocumentInput, ProfileInput } from './psychologists.schema';
+import { quote, type FeeSettings } from '../pricing/pricing';
+import { getFeeSettings } from '../pricing/pricing.service';
+import type { CreateSlotsInput, DocumentInput, PracticeHours, ProfileInput } from './psychologists.schema';
+import { documentTypesFor, serviceChecklist } from './verification';
+import { applicantFacts, recomputeStatus } from './verification.service';
 
 const MAX_SLOT_RANGE_DAYS = 31;
 
@@ -15,22 +19,46 @@ export const publicSelect = {
   title: true,
   bio: true,
   yearsExperience: true,
-  pricePerSession: true,
   user: { select: { fullName: true } },
   specializations: { select: { specialization: { select: { id: true, slug: true, name: true } } } },
+  // Only approved services are offered (a requested one is not a label until its licences are checked), each with
+  // its active rates.
+  services: {
+    where: { status: 'APPROVED' },
+    select: {
+      type: true,
+      rates: {
+        where: { active: true },
+        select: { id: true, mode: true, durationMinutes: true, price: true },
+        orderBy: [{ durationMinutes: 'asc' }, { mode: 'asc' }],
+      },
+    },
+    orderBy: { type: 'asc' },
+  },
 } satisfies Prisma.PsychologistProfileSelect;
 
 type PublicRow = Prisma.PsychologistProfileGetPayload<{ select: typeof publicSelect }>;
 
-export const toPublic = ({ user, specializations, ...rest }: PublicRow) => ({
-  ...rest,
-  fullName: user.fullName,
-  specializations: specializations.map((s) => s.specialization),
-});
+/** Rates carry the full client price (rate + platform fee) so the total is known before booking. */
+export const toPublic = ({ user, specializations, services, ...rest }: PublicRow, fee: FeeSettings) => {
+  const rates = services.flatMap((s) =>
+    s.rates.map(({ price, ...r }) => ({ ...r, service: s.type, ...quote(price, fee) })),
+  );
+  return {
+    ...rest,
+    fullName: user.fullName,
+    specializations: specializations.map((s) => s.specialization),
+    services: services.map((s) => s.type),
+    rates,
+    fromPrice: rates.length ? Math.min(...rates.map((r) => r.total)) : null,
+  };
+};
 
+/** Listed only when bookable: verified, active, and at least one active rate for an approved service. */
 export const visibleWhere = {
   verificationStatus: 'VERIFIED',
   user: { status: 'ACTIVE' },
+  services: { some: { status: 'APPROVED', rates: { some: { active: true } } } },
 } satisfies Prisma.PsychologistProfileWhereInput;
 
 function resolveRange(from?: Date, to?: Date) {
@@ -54,7 +82,7 @@ export async function listPublic(q: { specialization?: string; page: number; pag
     ...visibleWhere,
     ...(q.specialization && { specializations: { some: { specialization: { slug: q.specialization } } } }),
   };
-  const [rows, total] = await prisma.$transaction([
+  const [rows, total, fee] = await Promise.all([
     prisma.psychologistProfile.findMany({
       where,
       select: publicSelect,
@@ -63,14 +91,18 @@ export async function listPublic(q: { specialization?: string; page: number; pag
       take: q.pageSize,
     }),
     prisma.psychologistProfile.count({ where }),
+    getFeeSettings(),
   ]);
-  return { items: rows.map(toPublic), total, page: q.page, pageSize: q.pageSize };
+  return { items: rows.map((r) => toPublic(r, fee)), total, page: q.page, pageSize: q.pageSize };
 }
 
 export async function getPublic(id: string) {
-  const row = await prisma.psychologistProfile.findFirst({ where: { id, ...visibleWhere }, select: publicSelect });
+  const [row, fee] = await Promise.all([
+    prisma.psychologistProfile.findFirst({ where: { id, ...visibleWhere }, select: publicSelect }),
+    getFeeSettings(),
+  ]);
   if (!row) throw notFound('Psikolog tidak ditemukan');
-  return toPublic(row);
+  return toPublic(row, fee);
 }
 
 export async function listAvailableSlots(psychologistId: string, from?: Date, to?: Date) {
@@ -103,11 +135,37 @@ export async function getOwnProfile(userId: string) {
       ...publicSelect,
       verificationStatus: true,
       verifiedAt: true,
+      practiceHours: true,
+      identityCheckedAt: true,
     },
   });
   if (!profile) throw notFound('Profil psikolog tidak ditemukan');
-  const { verificationStatus, verifiedAt, ...rest } = profile;
-  return { ...toPublic(rest), verificationStatus, verifiedAt };
+  const { verificationStatus, verifiedAt, practiceHours, identityCheckedAt, ...rest } = profile;
+  const [requested, facts, fee] = await Promise.all([
+    prisma.psychologistService.findMany({
+      where: { psychologistId: profile.id },
+      include: { _count: { select: { rates: { where: { active: true } } } } },
+      orderBy: { type: 'asc' },
+    }),
+    applicantFacts(prisma, profile.id),
+    getFeeSettings(),
+  ]);
+  return {
+    ...toPublic(rest, fee),
+    verificationStatus,
+    verifiedAt,
+    identityChecked: Boolean(identityCheckedAt),
+    practiceHours: practiceHours as PracticeHours | null,
+    // What the applicant still needs, per requested service (same rules the admin is bound by).
+    requestedServices: requested.map((s) => ({
+      type: s.type,
+      status: s.status,
+      reviewNote: s.reviewNote,
+      reviewedAt: s.reviewedAt,
+      activeRates: s._count.rates,
+      checklist: serviceChecklist(s.type, facts),
+    })),
+  };
 }
 
 export async function updateOwnProfile(req: Request, userId: string, input: ProfileInput) {
@@ -125,7 +183,6 @@ export async function updateOwnProfile(req: Request, userId: string, input: Prof
         title: input.title || null,
         bio: input.bio || null,
         yearsExperience: input.yearsExperience,
-        pricePerSession: input.pricePerSession,
       },
     }),
     prisma.psychologistSpecialization.deleteMany({ where: { psychologistId: profile.id } }),
@@ -152,14 +209,21 @@ export async function uploadDocument(
         psychologistId: profile.id,
         type: input.type,
         numberEnc: encrypt(input.number),
+        holderName: input.holderName,
+        issuer: input.issuer,
+        practicePlace: input.practicePlace ?? null,
         fileKey,
         mimeType: file.mime,
         expiresAt: input.expiresAt,
       },
     });
-    if (profile.verificationStatus === 'REJECTED') {
-      await tx.psychologistProfile.update({ where: { id: profile.id }, data: { verificationStatus: 'PENDING' } });
-    }
+    // A new licence reopens services that were rejected for lacking it.
+    const reopen = (['NON_CLINICAL', 'CLINICAL'] as const).filter((t) => documentTypesFor(t).includes(input.type));
+    await tx.psychologistService.updateMany({
+      where: { psychologistId: profile.id, status: 'REJECTED', type: { in: reopen } },
+      data: { status: 'PENDING' },
+    });
+    await recomputeStatus(tx, profile.id);
     return created;
   });
 
@@ -182,6 +246,9 @@ export async function listOwnDocuments(userId: string) {
     id: d.id,
     type: d.type,
     number: decrypt(d.numberEnc),
+    holderName: d.holderName,
+    issuer: d.issuer,
+    practicePlace: d.practicePlace,
     expiresAt: d.expiresAt,
     status: d.status,
     reviewNote: d.reviewNote,
@@ -192,11 +259,33 @@ export async function listOwnDocuments(userId: string) {
 export async function listOwnSlots(userId: string, from?: Date, to?: Date) {
   const profile = await requireOwnProfile(userId);
   const { start, end } = resolveRange(from, to);
-  return prisma.availabilitySlot.findMany({
+  const slots = await prisma.availabilitySlot.findMany({
     where: { psychologistId: profile.id, startAt: { gte: start, lt: end } },
-    select: { id: true, startAt: true, endAt: true, status: true },
+    select: {
+      id: true,
+      startAt: true,
+      endAt: true,
+      status: true,
+      // Booking id only (no client data) so a booked slot can link to its session page.
+      bookings: { where: { status: { in: ['PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED'] } }, select: { id: true }, take: 1 },
+    },
     orderBy: { startAt: 'asc' },
   });
+  return slots.map(({ bookings, ...s }) => ({ ...s, bookingId: bookings[0]?.id ?? null }));
+}
+
+/** Throws when [startAt, endAt) touches a time-off block. */
+export async function assertNoTimeOff(
+  db: Prisma.TransactionClient,
+  psychologistId: string,
+  ranges: Array<{ startAt: Date; endAt: Date }>,
+) {
+  if (!ranges.length) return;
+  const clash = await db.timeOff.findFirst({
+    where: { psychologistId, OR: ranges.map((r) => ({ startAt: { lt: r.endAt }, endAt: { gt: r.startAt } })) },
+    select: { id: true },
+  });
+  if (clash) throw conflict('Waktu tersebut berada di dalam waktu libur Anda');
 }
 
 export async function createSlots(req: Request, userId: string, input: CreateSlotsInput) {
@@ -221,6 +310,7 @@ export async function createSlots(req: Request, userId: string, input: CreateSlo
     select: { startAt: true },
   });
   if (overlap) throw conflict('Sebagian slot bertabrakan dengan jadwal yang sudah ada');
+  await assertNoTimeOff(prisma, profile.id, slots);
 
   const { count } = await prisma.availabilitySlot.createMany({
     data: slots.map((s) => ({ psychologistId: profile.id, startAt: s.startAt, endAt: s.endAt })),
@@ -245,93 +335,4 @@ export async function removeSlot(req: Request, userId: string, slotId: string) {
     : await prisma.availabilitySlot.deleteMany({ where });
   if (!count) throw conflict('Slot baru saja dipesan');
   await audit(req, { action: 'psychologist.remove_slot', entityType: 'AvailabilitySlot', entityId: slot.id });
-}
-
-// ---------- Admin verification ----------
-
-export async function listForVerification(q: { status: 'PENDING' | 'VERIFIED' | 'REJECTED'; page: number; pageSize: number }) {
-  const where = { verificationStatus: q.status };
-  const [rows, total] = await prisma.$transaction([
-    prisma.psychologistProfile.findMany({
-      where,
-      include: {
-        user: { select: { fullName: true, email: true, status: true } },
-        documents: { orderBy: { createdAt: 'desc' } },
-      },
-      orderBy: { createdAt: 'asc' },
-      skip: (q.page - 1) * q.pageSize,
-      take: q.pageSize,
-    }),
-    prisma.psychologistProfile.count({ where }),
-  ]);
-  return {
-    items: rows.map((p) => ({
-      id: p.id,
-      fullName: p.user.fullName,
-      email: p.user.email,
-      title: p.title,
-      yearsExperience: p.yearsExperience,
-      verificationStatus: p.verificationStatus,
-      createdAt: p.createdAt,
-      documents: p.documents.map((d) => ({
-        id: d.id,
-        type: d.type,
-        number: decrypt(d.numberEnc),
-        expiresAt: d.expiresAt,
-        status: d.status,
-        reviewNote: d.reviewNote,
-        createdAt: d.createdAt,
-      })),
-    })),
-    total,
-    page: q.page,
-    pageSize: q.pageSize,
-  };
-}
-
-export async function getDocumentForAdmin(req: Request, documentId: string) {
-  const doc = await prisma.verificationDocument.findUnique({ where: { id: documentId } });
-  if (!doc) throw notFound('Dokumen tidak ditemukan');
-  await audit(req, { action: 'admin.view_document', entityType: 'VerificationDocument', entityId: doc.id });
-  return doc;
-}
-
-export async function verify(req: Request, profileId: string) {
-  const profile = await prisma.psychologistProfile.findUnique({
-    where: { id: profileId },
-    include: { documents: { where: { status: { in: ['PENDING', 'APPROVED'] } } } },
-  });
-  if (!profile) throw notFound('Psikolog tidak ditemukan');
-  const types = new Set(profile.documents.map((d) => d.type));
-  if (!types.has('STR') || !types.has('SIPP')) throw badRequest('Dokumen STR dan SIPP wajib ada sebelum verifikasi');
-
-  const now = new Date();
-  await prisma.$transaction([
-    prisma.verificationDocument.updateMany({
-      where: { psychologistId: profileId, status: 'PENDING' },
-      data: { status: 'APPROVED', reviewNote: null },
-    }),
-    prisma.psychologistProfile.update({
-      where: { id: profileId },
-      data: { verificationStatus: 'VERIFIED', verifiedAt: now, verifiedById: req.user!.id },
-    }),
-  ]);
-  await audit(req, { action: 'admin.verify_psychologist', entityType: 'PsychologistProfile', entityId: profileId });
-}
-
-export async function reject(req: Request, profileId: string, note: string) {
-  const profile = await prisma.psychologistProfile.findUnique({ where: { id: profileId } });
-  if (!profile) throw notFound('Psikolog tidak ditemukan');
-
-  await prisma.$transaction([
-    prisma.verificationDocument.updateMany({
-      where: { psychologistId: profileId, status: 'PENDING' },
-      data: { status: 'REJECTED', reviewNote: note },
-    }),
-    prisma.psychologistProfile.update({
-      where: { id: profileId },
-      data: { verificationStatus: 'REJECTED', verifiedAt: null, verifiedById: req.user!.id },
-    }),
-  ]);
-  await audit(req, { action: 'admin.reject_psychologist', entityType: 'PsychologistProfile', entityId: profileId });
 }

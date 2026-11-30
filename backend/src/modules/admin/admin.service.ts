@@ -50,7 +50,7 @@ export async function setUserStatus(req: Request, userId: string, status: 'ACTIV
 
 export async function summaryReport() {
   const since = new Date(Date.now() - 30 * 86_400_000);
-  const [usersByRole, psyByStatus, bookingsByStatus, revenue, refunds, incidentsOpen, incidentsByRisk] =
+  const [usersByRole, psyByStatus, bookingsByStatus, revenue, platformFees, refunds, incidentsOpen, incidentsByRisk] =
     await prisma.$transaction([
       prisma.user.groupBy({ by: ['role'], where: { deletedAt: null }, _count: { _all: true }, orderBy: { role: 'asc' } }),
       prisma.psychologistProfile.groupBy({
@@ -65,6 +65,10 @@ export async function summaryReport() {
         orderBy: { status: 'asc' },
       }),
       prisma.payment.aggregate({ where: { status: 'SETTLED', paidAt: { gte: since } }, _sum: { amount: true } }),
+      prisma.booking.aggregate({
+        where: { payment: { status: 'SETTLED', paidAt: { gte: since } } },
+        _sum: { platformFee: true },
+      }),
       prisma.payment.count({ where: { refundRequired: true, status: 'SETTLED' } }),
       prisma.crisisIncident.count({ where: { status: 'OPEN' } }),
       prisma.crisisIncident.groupBy({
@@ -84,6 +88,8 @@ export async function summaryReport() {
     psychologistsByVerification: toMap(psyByStatus, 'verificationStatus'),
     bookingsByStatus: toMap(bookingsByStatus, 'status'),
     revenueSettled: revenue._sum.amount ?? 0,
+    // Part of revenueSettled that is the platform fee; the rest is owed to psychologists.
+    platformFeesSettled: platformFees._sum.platformFee ?? 0,
     pendingRefunds: refunds,
     openCrisisIncidents: incidentsOpen,
     crisisIncidentsByRisk: toMap(incidentsByRisk, 'riskLevel'),

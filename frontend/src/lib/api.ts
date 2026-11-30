@@ -7,6 +7,8 @@ export interface User {
   email: string;
   fullName: string;
   role: Role;
+  emailVerified: boolean;
+  twoFactorEnabled: boolean;
   psychologistProfile: { id: string; verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' } | null;
 }
 
@@ -14,6 +16,8 @@ export interface AuthResponse {
   accessToken: string;
   user: User;
 }
+
+export type LoginResponse = AuthResponse | { twoFactorRequired: true; challengeToken: string };
 
 export class ApiError extends Error {
   constructor(
@@ -99,3 +103,10 @@ export async function apiBlob(path: string, retry = true): Promise<Blob> {
 
 export const homePathFor = (role: Role) =>
   role === 'ADMIN' ? '/admin' : role === 'PSYCHOLOGIST' ? '/psychologist/dashboard' : '/dashboard';
+
+/** Psychologists sign in (and are sent back after a lock) through their own portal page. */
+export const loginPathFor = (role?: Role) => (role === 'PSYCHOLOGIST' ? '/psychologist/login' : '/login');
+
+/** Client data needs an approved account and two-step verification (the API enforces the same rule). */
+export const hasClientDataClearance = (user: User | null) =>
+  user?.role === 'PSYCHOLOGIST' && user.psychologistProfile?.verificationStatus === 'VERIFIED' && user.twoFactorEnabled;

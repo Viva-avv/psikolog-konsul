@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { RequireRole } from '@/components/RequireRole';
 import { api, apiBlob, ApiError } from '@/lib/api';
@@ -29,8 +30,9 @@ const ITEMS: Array<{ type: ConsentType; title: string; desc: string; revokeWarni
   {
     type: 'STORE_JOURNAL',
     title: 'Simpan jurnal suasana hati',
-    desc: 'Catatan suasana hati harian, emosi, jurnal, refleksi AI, dan suasana hati sebelum/sesudah game relaksasi disimpan terenkripsi untuk dashboard Pantau Suasana Hati.',
-    revokeWarning: 'Semua catatan suasana hati, jurnal, refleksi AI, dan riwayat game relaksasi akan dihapus permanen.',
+    desc: 'Catatan suasana hati harian, emosi, jurnal, refleksi AI, suasana hati sebelum/sesudah game relaksasi, dan isi Toples Bersyukur disimpan terenkripsi dan hanya bisa dibaca oleh Anda.',
+    revokeWarning:
+      'Semua catatan suasana hati, jurnal, refleksi AI, riwayat game relaksasi, dan isi Toples Bersyukur akan dihapus permanen.',
   },
 ];
 
@@ -59,7 +61,12 @@ function Privacy() {
     <div className="card max-w-2xl space-y-4">
       <h1 className="text-xl font-semibold">Privasi & persetujuan</h1>
       <p className="text-sm text-slate-600">
-        Sesuai UU Pelindungan Data Pribadi, Anda dapat memberi atau mencabut persetujuan kapan saja.
+        Sesuai UU Pelindungan Data Pribadi, Anda dapat memberi atau mencabut persetujuan kapan saja. Verifikasi dua langkah
+        dan email diatur di{' '}
+        <Link href="/settings/security" className="text-teal-700 hover:underline">
+          Keamanan akun
+        </Link>
+        .
       </p>
       <ul className="divide-y divide-slate-100">
         {ITEMS.map((item) => {
@@ -141,8 +148,8 @@ function DataRights() {
       <form onSubmit={deleteAccount} className="space-y-2 border-t border-slate-200 pt-6">
         <h2 className="font-semibold text-red-700">Hapus akun</h2>
         <p className="text-sm text-slate-600">
-          Chat AI, hasil asesmen, hasil tes Temukan Dirimu, jurnal suasana hati, riwayat game relaksasi, ringkasan, dan
-          pesan sesi Anda dihapus permanen; booking mendatang dibatalkan. Catatan
+          Chat AI, hasil asesmen, hasil tes Temukan Dirimu, jurnal suasana hati, isi Toples Bersyukur, riwayat game
+          relaksasi, ringkasan, dan pesan sesi Anda dihapus permanen; booking mendatang dibatalkan. Catatan
           transaksi disimpan tanpa identitas untuk kewajiban pembukuan, dan catatan klinis psikolog disimpan sesuai
           kewajiban rekam layanan.
         </p>

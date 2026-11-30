@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma';
 import { publicSelect, toPublic, visibleWhere } from '../psychologists/psychologists.service';
+import { getFeeSettings } from '../pricing/pricing.service';
 import { BOOKING_MIN_LEAD_MINUTES } from '../bookings/bookings.schema';
 
 const earliestBookable = () => new Date(Date.now() + BOOKING_MIN_LEAD_MINUTES * 60_000);
@@ -29,10 +30,12 @@ export async function recommendPsychologists(slugs: string[], limit = 5) {
     });
   let rows = await query(slugs);
   if (!rows.length && slugs.length) rows = await query([]);
+  if (!rows.length) return [];
+  const fee = await getFeeSettings();
 
   return rows
     .map(({ slots, ...row }) => ({
-      ...toPublic(row),
+      ...toPublic(row, fee),
       nextSlot: slots[0] ?? null,
       matchCount: row.specializations.filter((s) => slugs.includes(s.specialization.slug)).length,
     }))
@@ -57,8 +60,10 @@ export async function listAvailableSoon(hours = 24, limit = 10) {
     select: withNextSlot(latest),
     take: 50,
   });
+  if (!rows.length) return [];
+  const fee = await getFeeSettings();
   return rows
-    .map(({ slots, ...row }) => ({ ...toPublic(row), nextSlot: slots[0] }))
+    .map(({ slots, ...row }) => ({ ...toPublic(row, fee), nextSlot: slots[0] }))
     .sort((a, b) => a.nextSlot.startAt.getTime() - b.nextSlot.startAt.getTime())
     .slice(0, limit);
 }

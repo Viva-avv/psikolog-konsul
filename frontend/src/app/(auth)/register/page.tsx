@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
@@ -12,6 +12,10 @@ export default function RegisterPage() {
   const [role, setRole] = useState<'USER' | 'PSYCHOLOGIST'>('USER');
   const [errors, setErrors] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('role') === 'PSYCHOLOGIST') setRole('PSYCHOLOGIST');
+  }, []);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -57,15 +61,21 @@ export default function RegisterPage() {
           ))}
         </div>
         <label className="block text-sm">
-          Nama lengkap
+          {role === 'PSYCHOLOGIST' ? 'Nama lengkap sesuai identitas resmi' : 'Nama lengkap'}
           <input name="fullName" required minLength={2} maxLength={100} autoComplete="name" className="input mt-1" />
+          {role === 'PSYCHOLOGIST' && (
+            <span className="mt-1 block text-xs text-slate-500">
+              Harus sama dengan nama di STR/izin praktik Anda. Tulis gelar di profil, bukan di sini.
+            </span>
+          )}
         </label>
         <label className="block text-sm">
           Email
           <input name="email" type="email" required autoComplete="email" className="input mt-1" />
+          <span className="mt-1 block text-xs text-slate-500">Kami akan mengirim tautan verifikasi ke email ini.</span>
         </label>
         <label className="block text-sm">
-          Password
+          Kata sandi
           <input
             name="password"
             type="password"
@@ -84,7 +94,8 @@ export default function RegisterPage() {
         </label>
         {role === 'PSYCHOLOGIST' && (
           <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-            Akun psikolog harus diverifikasi admin (STR/SIPP) sebelum tampil dan menerima booking.
+            Setelah mendaftar, Anda bisa langsung melengkapi profil. Data klien baru terbuka setelah identitas dan izin
+            praktik (sesuai layanan yang Anda pilih) diverifikasi, dan verifikasi dua langkah aktif.
           </p>
         )}
         {errors.length > 0 && (

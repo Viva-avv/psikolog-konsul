@@ -7,7 +7,7 @@ import { AiDisclaimer } from '@/components/AiDisclaimer';
 import { CrisisPanel } from '@/components/CrisisPanel';
 import { api, ApiError } from '@/lib/api';
 import { useConsents } from '@/lib/use-consents';
-import { formatDateTime, formatRupiah } from '@/lib/format';
+import { formatDateTime, formatFromPrice } from '@/lib/format';
 import type { AssessmentSummary, CrisisInfo, Recommendation } from '@/lib/types';
 
 type QType = 'PHQ9' | 'GAD7';
@@ -192,7 +192,7 @@ function SummaryForm({ canUseAi, onGrant }: { canUseAi: boolean; onGrant: () => 
                     <strong>{p.fullName}</strong> · {p.specializations.map((x) => x.name).join(', ')}
                   </span>
                   <span className="text-slate-500">
-                    {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatRupiah(p.pricePerSession)}
+                    {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(p.fromPrice)}
                   </span>
                 </Link>
               </li>

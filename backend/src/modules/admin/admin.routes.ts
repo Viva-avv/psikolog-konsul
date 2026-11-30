@@ -2,8 +2,18 @@ import { Router } from 'express';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { parsedParams, parsedQuery, validate } from '../../middleware/validate';
 import { openFile } from '../../lib/storage';
-import { idParams, rejectSchema, verificationListQuery } from '../psychologists/psychologists.schema';
-import * as psychologists from '../psychologists/psychologists.service';
+import {
+  documentReviewSchema,
+  feeSettingsSchema,
+  idParams,
+  identityCheckSchema,
+  rejectSchema,
+  serviceParams,
+  serviceReviewSchema,
+  verificationListQuery,
+} from '../psychologists/psychologists.schema';
+import * as verification from '../psychologists/verification.service';
+import { getFeeSettings, updateFeeSettings } from '../pricing/pricing.service';
 import {
   auditListQuery,
   incidentListQuery,
@@ -22,6 +32,14 @@ adminRouter.use(authenticate, requireRole('ADMIN'));
 
 adminRouter.get('/reports/summary', async (_req, res) => {
   res.json(await admin.summaryReport());
+});
+
+adminRouter.get('/platform-fee', async (_req, res) => {
+  res.json({ fee: await getFeeSettings() });
+});
+
+adminRouter.put('/platform-fee', validate({ body: feeSettingsSchema }), async (req, res) => {
+  res.json({ fee: await updateFeeSettings(req, req.body) });
 });
 
 adminRouter.get('/users', validate({ query: listUsersQuery }), async (_req, res) => {
@@ -69,11 +87,12 @@ adminRouter.get('/deletion-requests', validate({ query: pageQuery }), async (_re
 });
 
 adminRouter.get('/psychologists', validate({ query: verificationListQuery }), async (_req, res) => {
-  res.json(await psychologists.listForVerification(parsedQuery<typeof verificationListQuery>(res)));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await verification.listForVerification(parsedQuery<typeof verificationListQuery>(res)));
 });
 
 adminRouter.get('/documents/:id/file', validate({ params: idParams }), async (req, res) => {
-  const doc = await psychologists.getDocumentForAdmin(req, parsedParams<typeof idParams>(res).id);
+  const doc = await verification.getDocumentForAdmin(req, parsedParams<typeof idParams>(res).id);
   const stream = await openFile(doc.fileKey);
   res.setHeader('Content-Type', doc.mimeType);
   res.setHeader('Content-Disposition', `inline; filename="${doc.type}-${doc.id}"`);
@@ -81,12 +100,32 @@ adminRouter.get('/documents/:id/file', validate({ params: idParams }), async (re
   stream.pipe(res);
 });
 
-adminRouter.post('/psychologists/:id/verify', validate({ params: idParams }), async (req, res) => {
-  await psychologists.verify(req, parsedParams<typeof idParams>(res).id);
+adminRouter.post('/documents/:id/review', validate({ params: idParams, body: documentReviewSchema }), async (req, res) => {
+  await verification.reviewDocument(req, parsedParams<typeof idParams>(res).id, req.body);
   res.status(204).end();
 });
 
+adminRouter.post(
+  '/psychologists/:id/identity',
+  validate({ params: idParams, body: identityCheckSchema }),
+  async (req, res) => {
+    await verification.recordIdentityCheck(req, parsedParams<typeof idParams>(res).id, req.body);
+    res.status(204).end();
+  },
+);
+
+adminRouter.post(
+  '/psychologists/:id/services/:type/review',
+  validate({ params: serviceParams, body: serviceReviewSchema }),
+  async (req, res) => {
+    const { id: profileId, type } = parsedParams<typeof serviceParams>(res);
+    await verification.reviewService(req, profileId, type, req.body);
+    res.status(204).end();
+  },
+);
+
 adminRouter.post('/psychologists/:id/reject', validate({ params: idParams, body: rejectSchema }), async (req, res) => {
-  await psychologists.reject(req, parsedParams<typeof idParams>(res).id, req.body.note);
+  await verification.rejectApplication(req, parsedParams<typeof idParams>(res).id, req.body.note);
   res.status(204).end();
 });
+
