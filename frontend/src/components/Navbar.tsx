@@ -33,6 +33,11 @@ export function Navbar() {
                 <Link href={homePathFor(user.role)} className={navLink}>
                   Dashboard
                 </Link>
+                {user.role === 'USER' && (
+                  <Link href="/profile" className={navLink}>
+                    Profil
+                  </Link>
+                )}
                 <span className="hidden max-w-40 truncate px-2 font-normal text-slate-500 md:inline">{user.fullName}</span>
                 <button
                   onClick={async () => {

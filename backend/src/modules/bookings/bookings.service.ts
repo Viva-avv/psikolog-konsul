@@ -9,6 +9,7 @@ import { notify, templates } from '../../lib/notifications';
 import { assertNoTimeOff, requireOwnProfile } from '../psychologists/psychologists.service';
 import { priceBooking } from '../pricing/pricing';
 import { getFeeSettings } from '../pricing/pricing.service';
+import { isPlusMember } from '../plus/plus.service';
 import { hasConsent } from '../consents/consents.service';
 import { getOwnSummary, type SummaryContent } from '../ai/assessment/assessment.service';
 import {
@@ -43,10 +44,10 @@ function toView(b: BookingRow, viewerRole: Role) {
     mode: b.mode,
     service: b.service,
     status: b.status,
-    // Amounts as booked; never recalculated from current rates.
-    price: b.price,
+    // Amounts as booked; never recalculated from current rates. Psychologists only see their own rate: what the
+    // client paid on top (admin fee, or none as a Plus member) is the client's business.
     sessionFee: b.sessionFee,
-    platformFee: b.platformFee,
+    ...(viewerRole === 'USER' && { price: b.price, platformFee: b.platformFee, platformFeeWaived: b.platformFeeWaived }),
     durationMinutes: Math.round((b.slot.endAt.getTime() - b.slot.startAt.getTime()) / 60_000),
     startAt: b.slot.startAt,
     endAt: b.slot.endAt,
@@ -124,15 +125,17 @@ export async function create(req: Request, userId: string, input: CreateBookingI
     throw badRequest(`Booking minimal ${BOOKING_MIN_LEAD_MINUTES} menit sebelum sesi dimulai`);
   }
 
-  const [rate, fee] = await Promise.all([
+  const [rate, fee, plus] = await Promise.all([
     prisma.sessionRate.findUnique({ where: { id: input.rateId }, include: { serviceEntry: { select: { status: true } } } }),
     getFeeSettings(),
+    isPlusMember(userId),
   ]);
   const price = priceBooking(
     rate && { ...rate, serviceApproved: rate.serviceEntry.status === 'APPROVED' },
     slot,
     fee,
     input.expectedTotal,
+    plus,
   );
   const isFree = price.total === 0;
 
@@ -152,9 +155,10 @@ export async function create(req: Request, userId: string, input: CreateBookingI
         rateId: rate!.id,
         service: rate!.service,
         mode: rate!.mode,
-        // Snapshot: later rate or platform fee changes never affect this booking.
+        // Snapshot: later rate, platform fee or membership changes never affect this booking.
         sessionFee: price.sessionFee,
         platformFee: price.platformFee,
+        platformFeeWaived: price.platformFeeWaived,
         price: price.total,
         status: isFree ? 'CONFIRMED' : 'PENDING_PAYMENT',
         holdExpiresAt: isFree ? null : new Date(Date.now() + PAYMENT_HOLD_MINUTES * 60_000),

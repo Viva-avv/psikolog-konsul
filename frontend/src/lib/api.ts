@@ -10,6 +10,8 @@ export interface User {
   emailVerified: boolean;
   twoFactorEnabled: boolean;
   psychologistProfile: { id: string; verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' } | null;
+  /** Ruang Pulih Plus membership; clients only (null for other roles). */
+  plus: { active: boolean; activeUntil: string | null } | null;
 }
 
 export interface AuthResponse {

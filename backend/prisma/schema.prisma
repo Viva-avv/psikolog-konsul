@@ -208,7 +208,9 @@ model User {
   moodEntries         MoodEntry[]
   relaxSessions       RelaxSession[]
   gratitudeNotes      GratitudeNote[]
+  gratitudeJarDecor   GratitudeJarDecor?
   frogWardrobe        FrogWardrobe?
+  plusPurchases       PlusPurchase[]
   chatMessages        ChatMessage[]
   crisisIncidents     CrisisIncident[]      @relation("IncidentUser")
   handledIncidents    CrisisIncident[]      @relation("IncidentHandler")
@@ -316,11 +318,14 @@ model SessionRate {
   @@unique([psychologistId, service, mode, durationMinutes])
 }
 
-// Single row (id = 1). Platform fee added to the client's bill: round(rate × feePercentBps / 10000) + feeFlat.
+// Single row (id = 1). Platform fee ("biaya admin" for clients) added to the client's bill:
+// round(rate × feePercentBps / 10000) + feeFlat. Ruang Pulih Plus members do not pay it.
 model PlatformSettings {
   id            Int      @id @default(1)
   feePercentBps Int      @default(0)
   feeFlat       Int      @default(0)
+  // Price of one 30-day Ruang Pulih Plus period (IDR). Trial price until member session data supports a permanent one.
+  plusPrice     Int      @default(15000)
   updatedById   String?  @db.Uuid
   updatedAt     DateTime @updatedAt
 }
@@ -397,31 +402,33 @@ model TimeOff {
 }
 
 model Booking {
-  id              String        @id @default(uuid()) @db.Uuid
-  userId          String        @db.Uuid
-  psychologistId  String        @db.Uuid
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @db.Uuid
+  psychologistId    String        @db.Uuid
   // Not unique: a slot can be re-booked after cancel/expiry. Exclusivity is enforced via AvailabilitySlot.status.
-  slotId          String        @db.Uuid
-  mode            SessionMode   @default(VIDEO)
-  status          BookingStatus @default(PENDING_PAYMENT)
+  slotId            String        @db.Uuid
+  mode              SessionMode   @default(VIDEO)
+  status            BookingStatus @default(PENDING_PAYMENT)
   // Snapshot at booking time (IDR); later rate or fee changes never touch existing bookings.
   // price = total the client pays = sessionFee (psychologist's rate) + platformFee.
-  price           Int           @default(0)
-  sessionFee      Int           @default(0)
-  platformFee     Int           @default(0)
-  service         ServiceType?
-  rateId          String?       @db.Uuid
-  sharedSummaryId String?       @db.Uuid
-  videoRoomUrl    String?       @unique
-  holdExpiresAt   DateTime?
+  price             Int           @default(0)
+  sessionFee        Int           @default(0)
+  platformFee       Int           @default(0)
+  // Admin fee the client did not pay because they were a Ruang Pulih Plus member when booking (then platformFee = 0).
+  platformFeeWaived Int           @default(0)
+  service           ServiceType?
+  rateId            String?       @db.Uuid
+  sharedSummaryId   String?       @db.Uuid
+  videoRoomUrl      String?       @unique
+  holdExpiresAt     DateTime?
   // Psychologist confirmed they will attend ("Terima").
-  acceptedAt      DateTime?
+  acceptedAt        DateTime?
   // Set when the psychologist moved the session; the client may then cancel with a full refund until it starts.
-  rescheduledAt   DateTime?
+  rescheduledAt     DateTime?
   // 0 = none, 1 = day-before reminder sent, 2 = hour-before reminder sent.
-  reminderStage   Int           @default(0)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  reminderStage     Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   user          User                @relation(fields: [userId], references: [id])
   psychologist  PsychologistProfile @relation(fields: [psychologistId], references: [id])
@@ -598,6 +605,46 @@ model GratitudeNote {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// "Hias toples": the cosmetic look of the user's Toples Bersyukur (not journal content, so no consent needed).
+// Plus-only choices stay saved after a membership ends but are not drawn; the notes themselves are never locked.
+model GratitudeJarDecor {
+  userId    String   @id @db.Uuid
+  theme     String   @default("classic")
+  motif     String   @default("plain")
+  lid       String   @default("plain")
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Ruang Pulih Plus: one prepaid 30-day period paid through Midtrans. There is no auto-renewal; each period is bought
+// on purpose. Kept with the anonymised user after account deletion for financial record keeping, like booking payments.
+model PlusPurchase {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @db.Uuid
+  orderId               String        @unique
+  amount                Int
+  status                PaymentStatus @default(PENDING)
+  snapToken             String?
+  snapRedirectUrl       String?
+  transactionStatus     String?
+  midtransTransactionId String?
+  paymentType           String?
+  // The period it pays for, set when the payment settles: it starts where the member's current period ends.
+  startsAt              DateTime?
+  endsAt                DateTime?
+  // Money received for an account that was deleted meanwhile: no period is granted and an admin refunds it manually.
+  refundRequired        Boolean       @default(false)
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, status, endsAt])
+  @@index([status, paidAt])
 }
 
 // "Dandani Kodo" dress-up game: cosmetic state only (lotus-seed balance, acquired item codes, saved outfit).

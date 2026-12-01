@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PLUS_MAX_PRICE, PLUS_MIN_PRICE } from '../plus/plus';
 
 const pagination = {
   page: z.coerce.number().int().min(1).default(1),
@@ -13,6 +14,14 @@ export const listUsersQuery = z.object({
 });
 
 export const userStatusSchema = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) });
+
+export const plusPriceSchema = z.object({
+  price: z
+    .number()
+    .int()
+    .min(PLUS_MIN_PRICE, `Harga minimal Rp${PLUS_MIN_PRICE.toLocaleString('id-ID')}`)
+    .max(PLUS_MAX_PRICE, `Harga maksimal Rp${PLUS_MAX_PRICE.toLocaleString('id-ID')}`),
+});
 
 export const incidentListQuery = z.object({
   ...pagination,

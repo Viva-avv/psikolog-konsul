@@ -4,10 +4,8 @@ import { audit } from '../../lib/audit';
 import { logger } from '../../lib/logger';
 import { badRequest, notFound } from '../../lib/errors';
 import { notify, templates } from '../../lib/notifications';
-import { createSnapTransaction, getTransactionStatus, type MidtransStatus } from '../../lib/midtrans';
+import { createSnapTransaction, FAILED_STATUSES, getTransactionStatus, isPaidStatus, type MidtransStatus } from '../../lib/midtrans';
 import { findAccessible, getForViewer } from '../bookings/bookings.service';
-
-const FAILED_STATUSES = new Set(['deny', 'cancel', 'expire', 'failure']);
 
 export async function getOrCreateSnap(req: Request, bookingId: string) {
   const viewer = req.user!;
@@ -29,7 +27,7 @@ export async function getOrCreateSnap(req: Request, bookingId: string) {
     b.platformFee > 0 && b.sessionFee + b.platformFee === b.price
       ? [
           { id: 'SESSION', name: sessionName, price: b.sessionFee },
-          { id: 'PLATFORM_FEE', name: 'Biaya layanan platform', price: b.platformFee },
+          { id: 'PLATFORM_FEE', name: 'Biaya admin', price: b.platformFee },
         ]
       : [{ id: 'SESSION', name: sessionName, price: b.price }];
   const snap = await createSnapTransaction({
@@ -73,7 +71,7 @@ export async function applyStatus(status: MidtransStatus) {
     midtransTransactionId: status.transaction_id,
     paymentType: status.payment_type,
   };
-  const isPaid = ts === 'settlement' || (ts === 'capture' && (status.fraud_status ?? 'accept') === 'accept');
+  const isPaid = isPaidStatus(status);
   const { id: bookingId, slotId } = payment.booking;
 
   if (isPaid) {

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { Role, UserStatus } from '@prisma/client';
@@ -84,6 +85,15 @@ const db = vi.hoisted(() => {
         create: vi.fn(async () => ({ id: 'g1', createdAt: new Date() }) as unknown),
         deleteMany: vi.fn(async () => ({ count: 1 })),
       },
+      gratitudeJarDecor: {
+        findUnique: vi.fn(async () => null as unknown),
+        upsert: vi.fn(async () => ({})),
+      },
+      plusPurchase: {
+        findMany: vi.fn(async () => [] as unknown[]),
+        findUnique: vi.fn(async () => null as unknown),
+        updateMany: vi.fn(async (_args: { where: object; data: Record<string, unknown> }) => ({ count: 1 })),
+      },
       frogWardrobe: {
         upsert: vi.fn(async () => wardrobeRow()),
         update: vi.fn(async () => wardrobeRow()),
@@ -111,6 +121,8 @@ const tokenFor = (id: string, role: Role, status: UserStatus = 'ACTIVE', extra: 
   db.users.set(id, { id, role, status, ...extra });
   return `Bearer ${signAccessToken({ sub: id, role })}`;
 };
+/** A paid Ruang Pulih Plus period covering now, as the membership lookup reads it. */
+const activePlus = () => [{ startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() + 29 * 86_400_000) }];
 
 beforeEach(() => {
   db.users.clear();
@@ -129,6 +141,11 @@ beforeEach(() => {
   db.prisma.gratitudeNote.findFirst.mockReset().mockResolvedValue(null);
   db.prisma.gratitudeNote.create.mockClear();
   db.prisma.gratitudeNote.deleteMany.mockReset().mockResolvedValue({ count: 1 });
+  db.prisma.gratitudeJarDecor.findUnique.mockReset().mockResolvedValue(null);
+  db.prisma.gratitudeJarDecor.upsert.mockClear();
+  db.prisma.plusPurchase.findMany.mockReset().mockResolvedValue([]);
+  db.prisma.plusPurchase.findUnique.mockReset().mockResolvedValue(null);
+  db.prisma.plusPurchase.updateMany.mockClear();
   db.prisma.frogWardrobe.upsert.mockReset().mockResolvedValue(db.wardrobeRow());
   db.prisma.frogWardrobe.update.mockReset().mockResolvedValue(db.wardrobeRow());
   db.prisma.frogWardrobe.updateMany.mockReset().mockResolvedValue({ count: 1 });
@@ -578,6 +595,34 @@ describe('Toples Bersyukur', () => {
       expect(res.body.note).toMatchObject({ id: NOTE_C, text: `kenangan ${NOTE_C}`, shape: 'star', color: 'sky' });
     }
   });
+
+  it('keeps every note readable after Plus ends, and only lets members save Plus decorations', async () => {
+    const auth = tokenFor('u55', 'USER');
+    const classic = { theme: 'classic', motif: 'plain', lid: 'plain' };
+    const senja = { theme: 'senja', motif: 'origami', lid: 'ribbon' };
+    // A lapsed member: the saved Plus look is not drawn, but the jar and its notes are all there.
+    db.prisma.gratitudeJarDecor.findUnique.mockResolvedValue({ userId: 'u55', ...senja });
+    db.prisma.gratitudeNote.count.mockResolvedValue(1);
+    db.prisma.gratitudeNote.findMany.mockResolvedValueOnce([noteRow(NOTE_A, new Date())]);
+    const jar = await request(app).get('/api/v1/gratitude/jar').set('Authorization', auth);
+    expect(jar.body).toMatchObject({ total: 1, plus: false, decor: classic });
+    expect(jar.body.notes).toHaveLength(1);
+    db.prisma.gratitudeNote.findFirst.mockResolvedValue(noteRow(NOTE_A, new Date()));
+    expect((await request(app).get(`/api/v1/gratitude/notes/${NOTE_A}`).set('Authorization', auth)).status).toBe(200);
+
+    const save = (body: object) => request(app).put('/api/v1/gratitude/decor').set('Authorization', auth).send(body);
+    const refused = await save({ ...classic, lid: 'ribbon' });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error.code).toBe('PLUS_REQUIRED');
+    expect(db.prisma.gratitudeJarDecor.upsert).not.toHaveBeenCalled();
+    expect((await save({ ...classic, theme: 'emas' })).status).toBe(400);
+    expect((await save(classic)).status).toBe(200);
+
+    db.prisma.plusPurchase.findMany.mockResolvedValue(activePlus());
+    expect((await save(senja)).body).toEqual({ decor: senja, plus: true });
+    const memberJar = await request(app).get('/api/v1/gratitude/jar').set('Authorization', auth);
+    expect(memberJar.body).toMatchObject({ plus: true, decor: senja });
+  });
 });
 
 describe('psychologist portal sign-in', () => {
@@ -711,19 +756,10 @@ describe('session notes', () => {
 });
 
 describe('booking & verification input rules', () => {
-  it('requires informed consent and the confirmed total when booking', async () => {
-    const res = await request(app)
-      .post('/api/v1/bookings')
-      .set('Authorization', tokenFor('u53', 'USER'))
-      .send({ slotId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e13', mode: 'VIDEO' });
-    expect(res.status).toBe(400);
-    expect(res.body.error.details.map((d: { path: string }) => d.path)).toEqual(
-      expect.arrayContaining(['serviceConsent', 'rateId', 'expectedTotal']),
-    );
-  });
-
-  it('refuses a booking whose price changed after the client saw it, without reserving the slot', async () => {
-    const start = new Date(Date.now() + 2 * 86_400_000);
+  const SLOT_ID = '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e15';
+  const RATE_ID = '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e16';
+  const start = new Date(Date.now() + 2 * 86_400_000);
+  const slotAndRate = (price: number, fee: { feePercentBps: number; feeFlat: number }) => {
     db.prisma.availabilitySlot.findUnique.mockResolvedValueOnce({
       id: 'slot-9',
       psychologistId: 'prof-9',
@@ -738,26 +774,87 @@ describe('booking & verification input rules', () => {
       service: 'NON_CLINICAL',
       mode: 'VIDEO',
       durationMinutes: 60,
-      price: 300_000,
+      price,
       active: true,
       serviceEntry: { status: 'APPROVED' },
     });
-    db.prisma.platformSettings.findUnique.mockResolvedValueOnce({ id: 1, feePercentBps: 500, feeFlat: 0, updatedAt: new Date() });
+    db.prisma.platformSettings.findUnique.mockResolvedValueOnce({ id: 1, ...fee, updatedAt: new Date() });
     db.prisma.availabilitySlot.updateMany.mockClear();
+  };
+  const book = (auth: string, expectedTotal: number) =>
+    request(app)
+      .post('/api/v1/bookings')
+      .set('Authorization', auth)
+      .send({ slotId: SLOT_ID, rateId: RATE_ID, expectedTotal, serviceConsent: true });
 
+  it('requires informed consent and the confirmed total when booking', async () => {
     const res = await request(app)
       .post('/api/v1/bookings')
-      .set('Authorization', tokenFor('u54', 'USER'))
-      .send({
-        slotId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e15',
-        rateId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e16',
-        expectedTotal: 262_500, // old quote for Rp250.000 + 5%
-        serviceConsent: true,
-      });
+      .set('Authorization', tokenFor('u53', 'USER'))
+      .send({ slotId: '6f1c2b9e-3d1a-4c55-9a7e-2f8b1d0c4e13', mode: 'VIDEO' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.map((d: { path: string }) => d.path)).toEqual(
+      expect.arrayContaining(['serviceConsent', 'rateId', 'expectedTotal']),
+    );
+  });
+
+  it('refuses a booking whose price changed after the client saw it, without reserving the slot', async () => {
+    slotAndRate(300_000, { feePercentBps: 500, feeFlat: 0 });
+    const res = await book(tokenFor('u54', 'USER'), 262_500); // old quote for Rp250.000 + 5%
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('PRICE_CHANGED');
     expect(res.body.error.message).toContain('315.000');
     expect(db.prisma.availabilitySlot.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('books a Plus member without the admin fee, keeping the psychologist rate, and hides billing from the psychologist', async () => {
+    const flat = { feePercentBps: 0, feeFlat: 10_000 };
+    const member = tokenFor('u56', 'USER');
+    db.prisma.plusPurchase.findMany.mockResolvedValue(activePlus());
+
+    // The regular total (Rp150.000 + Rp10.000) no longer applies to a member.
+    slotAndRate(150_000, flat);
+    const stale = await book(member, 160_000);
+    expect(stale.status).toBe(409);
+    expect(stale.body.error.message).toMatch(/anggota Ruang Pulih Plus.*150\.000/);
+
+    const created = vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      ...data,
+      id: 'b-plus',
+      slot: { startAt: start, endAt: new Date(start.getTime() + 3_600_000) },
+      psychologist: { id: 'prof-9', userId: 'p56', title: null, user: { fullName: 'Psikolog', email: 'p@contoh.id' } },
+      user: { fullName: 'Klien', email: 'k@contoh.id' },
+      payment: null,
+      notes: [],
+      createdAt: new Date(),
+      acceptedAt: null,
+      rescheduledAt: null,
+      sharedSummaryId: null,
+    }));
+    const tx = {
+      availabilitySlot: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      consent: { findFirst: vi.fn(async () => null), create: vi.fn(async () => ({})) },
+      booking: { create: created },
+    };
+    db.prisma.$transaction.mockImplementationOnce(async (fn: unknown) => (fn as (t: typeof tx) => unknown)(tx));
+    slotAndRate(150_000, flat);
+    const res = await book(member, 150_000);
+    expect(res.status).toBe(201);
+    expect(created.mock.calls[0][0].data).toMatchObject({ sessionFee: 150_000, platformFee: 0, platformFeeWaived: 10_000, price: 150_000 });
+    expect(res.body.booking).toMatchObject({ sessionFee: 150_000, platformFee: 0, platformFeeWaived: 10_000, price: 150_000 });
+
+    // The psychologist sees their own rate, not whether the client paid an admin fee.
+    db.prisma.booking.findUnique.mockResolvedValue({ ...(await created.mock.results[0].value), userId: 'u56' });
+    const psychologist = tokenFor('p56', 'PSYCHOLOGIST', 'ACTIVE', {
+      psychologistProfile: { verificationStatus: 'VERIFIED' },
+      totpEnabledAt: new Date(),
+    });
+    const seen = await request(app).get(`/api/v1/bookings/${SLOT_ID}`).set('Authorization', psychologist);
+    expect(seen.status).toBe(200);
+    expect(seen.body.booking.sessionFee).toBe(150_000);
+    expect(seen.body.booking).not.toHaveProperty('platformFeeWaived');
+    expect(seen.body.booking).not.toHaveProperty('platformFee');
+    expect(seen.body.booking).not.toHaveProperty('price');
   });
 
   it('refuses identity-check notes that contain an NIK', async () => {
@@ -780,5 +877,62 @@ describe('payments webhook', () => {
       signature_key: 'forged',
     });
     expect(res.status).toBe(403);
+  });
+
+  describe('Ruang Pulih Plus orders', () => {
+    const DAY = 86_400_000;
+    const purchase = { id: 'pp1', userId: 'u70', orderId: 'PLUS-abc12345-1', amount: 15_000, status: 'PENDING' };
+    const notify = async (transaction_status: string) => {
+      const body = { order_id: purchase.orderId, status_code: '200', gross_amount: '15000.00', transaction_status };
+      const signature_key = crypto
+        .createHash('sha512')
+        .update(`${body.order_id}${body.status_code}${body.gross_amount}SB-Mid-server-TEST`)
+        .digest('hex');
+      // Midtrans has no newer status to offer, so the signed notification itself is used.
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({ status_code: '404' })));
+      db.prisma.plusPurchase.findUnique.mockResolvedValueOnce(purchase);
+      const res = await request(app).post('/api/v1/payments/midtrans/notification').send({ ...body, signature_key });
+      fetchSpy.mockRestore();
+      return res;
+    };
+    /** Settlement runs in a transaction that first locks the owner's row. */
+    const settleTx = (ownerStatus: UserStatus, periods: Array<{ startsAt: Date; endsAt: Date }>) => {
+      const tx = {
+        $queryRaw: vi.fn(async () => [{ status: ownerStatus }]),
+        plusPurchase: {
+          findMany: vi.fn(async () => periods),
+          updateMany: vi.fn(async (_args: { where: object; data: Record<string, unknown> }) => ({ count: 1 })),
+        },
+      };
+      db.prisma.$transaction.mockImplementationOnce(async (fn: unknown) => (fn as (t: typeof tx) => unknown)(tx));
+      return tx;
+    };
+
+    it('settles a paid order as a new period that starts when the current one ends, one member at a time', async () => {
+      const currentEnd = new Date(Date.now() + 10 * DAY);
+      const tx = settleTx('ACTIVE', [{ startsAt: new Date(Date.now() - 20 * DAY), endsAt: currentEnd }]);
+      expect((await notify('settlement')).status).toBe(200);
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      const { where, data } = tx.plusPurchase.updateMany.mock.calls[0][0];
+      expect(where).toMatchObject({ id: 'pp1' });
+      expect(data).toMatchObject({ status: 'SETTLED', refundRequired: false, startsAt: currentEnd });
+      expect((data.endsAt as Date).getTime() - currentEnd.getTime()).toBe(30 * DAY);
+    });
+
+    it('does not turn a payment for a deleted account into a period, and flags it for refund', async () => {
+      const tx = settleTx('DELETED', []);
+      expect((await notify('settlement')).status).toBe(200);
+      const { data } = tx.plusPurchase.updateMany.mock.calls[0][0];
+      expect(data).toMatchObject({ status: 'SETTLED', refundRequired: true });
+      expect(data).not.toHaveProperty('startsAt');
+    });
+
+    it('ends the period when Midtrans reports a refund or chargeback', async () => {
+      expect((await notify('refund')).status).toBe(200);
+      expect(db.prisma.plusPurchase.updateMany).toHaveBeenCalledWith({
+        where: { id: 'pp1', status: 'SETTLED' },
+        data: expect.objectContaining({ status: 'REFUNDED', refundRequired: false }),
+      });
+    });
   });
 });

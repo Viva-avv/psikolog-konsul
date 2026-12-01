@@ -5,9 +5,11 @@ import Link from 'next/link';
 import { ServiceBadges } from '@/components/ServiceBadges';
 import { api } from '@/lib/api';
 import { formatFromPrice } from '@/lib/format';
+import { fromPriceFor, usePlus } from '@/lib/plus';
 import type { Paginated, Psychologist, Specialization } from '@/lib/types';
 
 export default function PsychologistListPage() {
+  const plus = usePlus();
   const [specs, setSpecs] = useState<Specialization[]>([]);
   const [filter, setFilter] = useState('');
   const [data, setData] = useState<Paginated<Psychologist> | null>(null);
@@ -47,7 +49,7 @@ export default function PsychologistListPage() {
             <h2 className="font-semibold">{p.fullName}</h2>
             {p.title && <p className="text-sm text-slate-500">{p.title}</p>}
             <p className="mt-2 text-sm text-slate-600">
-              {p.yearsExperience} tahun pengalaman · {formatFromPrice(p.fromPrice)}/sesi
+              {p.yearsExperience} tahun pengalaman · {formatFromPrice(fromPriceFor(p, plus))}/sesi
             </p>
             <ServiceBadges services={p.services} />
             <div className="mt-3 flex flex-wrap gap-1">

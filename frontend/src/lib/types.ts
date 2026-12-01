@@ -26,8 +26,11 @@ export interface Psychologist {
 export interface PriceBreakdown {
   /** Psychologist's rate. */
   sessionFee: number;
+  /** Shown to clients as "Biaya admin". */
   platformFee: number;
   total: number;
+  /** Admin fee a Ruang Pulih Plus member does not pay. */
+  platformFeeWaived?: number;
 }
 
 export interface PublicRate extends PriceBreakdown {
@@ -106,10 +109,8 @@ export interface Booking {
   /** Null for bookings made before per-service rates existed. */
   service: ServiceType | null;
   status: BookingStatus;
-  /** Snapshot at booking time: total the client pays = sessionFee + platformFee. */
-  price: number;
+  /** Psychologist's rate, as booked. */
   sessionFee: number;
-  platformFee: number;
   durationMinutes: number;
   startAt: string;
   endAt: string;
@@ -127,6 +128,15 @@ export interface Booking {
   client?: { id: string; fullName: string };
   /** Only on single-booking responses. */
   serviceConsent?: { grantedAt: string; revokedAt: string | null } | null;
+}
+
+/** The client's own booking, with the whole bill (psychologists only see their rate). */
+export interface ClientBooking extends Booking {
+  /** Snapshot at booking time: total the client pays = sessionFee + platformFee. */
+  price: number;
+  platformFee: number;
+  /** Admin fee not charged because the client was a Ruang Pulih Plus member when booking. */
+  platformFeeWaived: number;
 }
 
 export interface VerificationDocument {
@@ -464,6 +474,49 @@ export interface GratitudePaper {
 export interface GratitudeJar {
   total: number;
   notes: GratitudePaper[];
+  /** How the jar looks right now (Plus-only choices fall back to the free look without Plus). */
+  decor: JarDecor;
+  plus: boolean;
+}
+
+// "Hias toples". Must match backend/src/modules/gratitude/gratitude.schema.ts.
+export type JarTheme = 'classic' | 'senja';
+export type PaperMotif = 'plain' | 'origami';
+export type LidDecoration = 'plain' | 'ribbon';
+
+export interface JarDecor {
+  theme: JarTheme;
+  motif: PaperMotif;
+  lid: LidDecoration;
+}
+
+// ---------- Ruang Pulih Plus ----------
+
+export interface PlusPurchase {
+  id: string;
+  amount: number;
+  status: 'SETTLED' | 'REFUNDED';
+  startsAt: string | null;
+  endsAt: string | null;
+  paidAt: string | null;
+  createdAt: string;
+}
+
+export interface PlusStatus {
+  price: number;
+  periodDays: number;
+  autoRenew: false;
+  /** Current admin fee settings, for the honest "is it worth it" maths. */
+  fee: FeeSettings;
+  active: boolean;
+  activeUntil: string | null;
+  /** False while a period is already paid ahead. */
+  canExtend: boolean;
+  /** A checkout that can still be paid. */
+  pending: { id: string; amount: number; createdAt: string } | null;
+  /** Admin fees not charged on booked sessions so far. */
+  savings: { sessions: number; amount: number };
+  purchases: PlusPurchase[];
 }
 
 export interface GratitudeNote {

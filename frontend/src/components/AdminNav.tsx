@@ -7,7 +7,7 @@ const LINKS = [
   { href: '/admin', label: 'Ringkasan' },
   { href: '/admin/users', label: 'Pengguna' },
   { href: '/admin/verification', label: 'Verifikasi' },
-  { href: '/admin/pricing', label: 'Biaya platform' },
+  { href: '/admin/pricing', label: 'Biaya & Plus' },
   { href: '/admin/crisis', label: 'Insiden krisis' },
   { href: '/admin/refunds', label: 'Refund' },
   { href: '/admin/audit', label: 'Audit log' },

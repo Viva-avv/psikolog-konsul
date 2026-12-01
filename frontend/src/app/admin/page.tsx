@@ -6,6 +6,17 @@ import { RequireRole } from '@/components/RequireRole';
 import { AdminNav } from '@/components/AdminNav';
 import { api } from '@/lib/api';
 import { formatIdr } from '@/lib/format';
+import { PLUS_NAME } from '@/lib/plus';
+
+interface PlusReport {
+  activeMembers: number;
+  membersInPeriod: number;
+  revenueSettled: number;
+  purchasesSettled: number;
+  memberSessionsPaid: number;
+  averageSessionsPerMember: number | null;
+  adminFeesWaived: number;
+}
 
 interface Summary {
   periodDays: number;
@@ -17,6 +28,7 @@ interface Summary {
   pendingRefunds: number;
   openCrisisIncidents: number;
   crisisIncidentsByRisk: Record<string, number>;
+  plus: PlusReport;
 }
 
 function Stat({ label, value, href, alert }: { label: string; value: string | number; href?: string; alert?: boolean }) {
@@ -47,6 +59,44 @@ function Breakdown({ title, data }: { title: string; data: Record<string, number
         </ul>
       )}
     </div>
+  );
+}
+
+function PlusTrial({ plus, days }: { plus: PlusReport; days: number }) {
+  const balance = plus.revenueSettled - plus.adminFeesWaived;
+  const absorbed = plus.memberSessionsPaid + plus.purchasesSettled;
+  return (
+    <section className="card space-y-3" aria-labelledby="plus-trial">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="plus-trial" className="font-semibold">
+          {PLUS_NAME} (uji coba)
+        </h2>
+        <Link href="/admin/pricing" className="text-sm text-teal-700 hover:underline">
+          Atur harga Plus
+        </Link>
+      </div>
+      <dl className="grid gap-3 text-sm sm:grid-cols-3">
+        {[
+          ['Anggota aktif', String(plus.activeMembers)],
+          [`Rata-rata sesi berbayar per anggota (${days} hari)`, plus.averageSessionsPerMember?.toLocaleString('id-ID') ?? '–'],
+          [`Pendapatan Plus ${days} hari`, formatIdr(plus.revenueSettled)],
+          [`Biaya admin dibebaskan ${days} hari`, formatIdr(plus.adminFeesWaived)],
+          ['Selisih sebelum biaya transaksi', formatIdr(balance)],
+          ['Transaksi tanpa biaya admin', String(absorbed)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-2xl bg-slate-50 p-3">
+            <dt className="text-xs text-slate-500">{label}</dt>
+            <dd className={`mt-1 text-lg font-bold ${label.startsWith('Selisih') && balance < 0 ? 'text-red-700' : ''}`}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-slate-600">
+        {plus.membersInPeriod} anggota aktif dalam {days} hari terakhir memesan {plus.memberSessionsPaid} sesi berbayar tanpa
+        biaya admin. Biaya payment gateway untuk {absorbed} transaksi tersebut ({plus.memberSessionsPaid} sesi +{' '}
+        {plus.purchasesSettled} pembayaran Plus) tetap ditanggung Ruang Pulih dan tidak tercatat di sini: kalikan dengan tarif
+        MDR Midtrans per metode, lalu bandingkan dengan selisih di atas sebelum menetapkan harga permanen.
+      </p>
+    </section>
   );
 }
 
@@ -81,11 +131,13 @@ function Overview() {
         <Stat label={`Pendapatan ${data.periodDays} hari`} value={formatIdr(data.revenueSettled)} />
       </div>
       <p className="-mt-2 text-sm text-slate-600">
-        Dari pendapatan tersebut, {formatIdr(data.platformFeesSettled)} adalah biaya platform; sisanya tarif psikolog.{' '}
+        Dari pendapatan tersebut, {formatIdr(data.platformFeesSettled)} adalah biaya platform (biaya admin); sisanya tarif
+        psikolog. Pembayaran {PLUS_NAME} dihitung terpisah di bawah.{' '}
         <Link href="/admin/pricing" className="text-teal-700 hover:underline">
           Atur biaya platform
         </Link>
       </p>
+      <PlusTrial plus={data.plus} days={data.periodDays} />
       <div className="grid gap-4 md:grid-cols-3">
         <Breakdown title="Pengguna per role" data={data.usersByRole} />
         <Breakdown title={`Booking ${data.periodDays} hari (status)`} data={data.bookingsByStatus} />

@@ -1,6 +1,7 @@
 /*
  * Pricing (independent model). The psychologist's rate is what they charge for the session; the platform fee, set by
- * the admin, is added on top of it for the client. Free sessions (rate 0) stay free. All amounts are whole rupiah.
+ * the admin and shown to clients as "biaya admin", is added on top of it. Ruang Pulih Plus members do not pay the
+ * platform fee; the psychologist's rate never changes. Free sessions (rate 0) stay free. All amounts are whole rupiah.
  */
 import { AppError } from '../../lib/errors';
 
@@ -31,6 +32,19 @@ export function quote(sessionFee: number, fee: FeeSettings): Quote {
   return { sessionFee, platformFee, total: sessionFee + platformFee };
 }
 
+export interface BookingQuote extends Quote {
+  /** Platform fee a Ruang Pulih Plus member does not pay (0 for everyone else). */
+  platformFeeWaived: number;
+}
+
+/** What one client pays: Plus members get the platform fee waived ("Bebas biaya admin konsultasi"). */
+export function bookingQuote(sessionFee: number, fee: FeeSettings, plus: boolean): BookingQuote {
+  const q = quote(sessionFee, fee);
+  return plus
+    ? { sessionFee, platformFee: 0, platformFeeWaived: q.platformFee, total: sessionFee }
+    : { ...q, platformFeeWaived: 0 };
+}
+
 export const formatRupiah = (amount: number) =>
   amount === 0
     ? 'Gratis'
@@ -44,16 +58,20 @@ export interface BookableRate {
   price: number;
 }
 
+const totalText = (total: number) => (total === 0 ? 'Rp0 (gratis)' : formatRupiah(total));
+
 /**
  * Price of booking `rate` on `slot`, as it would be charged now. The client must have confirmed exactly this total;
- * otherwise the rate or platform fee changed after they saw it and they have to review the new total.
+ * otherwise the rate, the platform fee, or their Plus membership changed after they saw it and they have to review
+ * the new total.
  */
 export function priceBooking(
   rate: BookableRate | null,
   slot: { psychologistId: string; startAt: Date; endAt: Date },
   fee: FeeSettings,
   expectedTotal: number,
-): Quote {
+  plus = false,
+): BookingQuote {
   if (!rate || !rate.active || !rate.serviceApproved || rate.psychologistId !== slot.psychologistId) {
     throw new AppError(404, 'RATE_UNAVAILABLE', 'Tarif ini sudah tidak tersedia. Pilih tarif lain.');
   }
@@ -61,12 +79,18 @@ export function priceBooking(
   if (minutes !== rate.durationMinutes) {
     throw new AppError(400, 'DURATION_MISMATCH', `Jadwal ini ${minutes} menit, sedangkan tarif yang dipilih untuk ${rate.durationMinutes} menit`);
   }
-  const q = quote(rate.price, fee);
+  const q = bookingQuote(rate.price, fee, plus);
   if (q.total !== expectedTotal) {
+    const membershipChanged = bookingQuote(rate.price, fee, !plus).total === expectedTotal;
+    const reason = !membershipChanged
+      ? 'Tarif berubah sejak halaman dibuka.'
+      : plus
+        ? 'Kamu sekarang anggota Ruang Pulih Plus, jadi biaya admin konsultasi Rp0.'
+        : 'Masa Ruang Pulih Plus kamu sudah berakhir, jadi biaya admin berlaku lagi.';
     throw new AppError(
       409,
       'PRICE_CHANGED',
-      `Tarif berubah sejak halaman dibuka. Total yang harus dibayar sekarang ${q.total === 0 ? 'Rp0 (gratis)' : formatRupiah(q.total)}. Periksa lagi sebelum mengonfirmasi.`,
+      `${reason} Total yang harus dibayar sekarang ${totalText(q.total)}. Periksa lagi sebelum mengonfirmasi.`,
     );
   }
   return q;

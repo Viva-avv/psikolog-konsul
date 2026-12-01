@@ -9,10 +9,12 @@ import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { formatDate, formatRupiah, formatTime, modeLabel } from '@/lib/format';
 import { SERVICE_INFO } from '@/lib/labels';
+import { forClient, fromPriceFor, usePlus } from '@/lib/plus';
 import type { Booking, Psychologist, PublicRate, Slot } from '@/lib/types';
 
 const minutesOf = (s: Slot) => Math.round((new Date(s.endAt).getTime() - new Date(s.startAt).getTime()) / 60_000);
 
+/** `rate` is already priced for this client (see forClient). */
 function RateOption({ rate, checked, onSelect }: { rate: PublicRate; checked: boolean; onSelect: () => void }) {
   return (
     <label
@@ -28,8 +30,11 @@ function RateOption({ rate, checked, onSelect }: { rate: PublicRate; checked: bo
           </span>
           {rate.platformFee > 0 && (
             <span className="block text-xs text-slate-600">
-              Tarif {formatRupiah(rate.sessionFee)} + biaya platform {formatRupiah(rate.platformFee)}
+              Tarif {formatRupiah(rate.sessionFee)} + biaya admin {formatRupiah(rate.platformFee)}
             </span>
+          )}
+          {(rate.platformFeeWaived ?? 0) > 0 && (
+            <span className="block text-xs font-semibold text-teal-800">Tanpa biaya admin (Plus)</span>
           )}
         </span>
       </span>
@@ -41,7 +46,8 @@ function RateOption({ rate, checked, onSelect }: { rate: PublicRate; checked: bo
 export default function PsychologistDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
+  const plus = usePlus();
   const [psy, setPsy] = useState<Psychologist | null>(null);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [rateId, setRateId] = useState<string | null>(null);
@@ -72,7 +78,8 @@ export default function PsychologistDetailPage() {
       .catch(() => undefined);
   }, [id, loadPsychologist]);
 
-  const rate = psy?.rates.find((r) => r.id === rateId) ?? null;
+  const rates = useMemo(() => psy?.rates.map((r) => forClient(r, plus)) ?? [], [psy, plus]);
+  const rate = rates.find((r) => r.id === rateId) ?? null;
   const slot = slots.find((s) => s.id === slotId) ?? null;
 
   const slotsByDay = useMemo(() => {
@@ -108,8 +115,8 @@ export default function PsychologistDetailPage() {
       if (!(e instanceof ApiError)) {
         setError('Gagal membuat booking');
       } else if (e.code === 'PRICE_CHANGED' || e.code === 'RATE_UNAVAILABLE') {
-        // Show the current prices; the client confirms again with the new total in view.
-        const fresh = await loadPsychologist();
+        // Show the current prices (and Plus membership); the client confirms again with the new total in view.
+        const [fresh] = await Promise.all([loadPsychologist(), refreshUser().catch(() => undefined)]);
         if (!fresh?.rates.some((r) => r.id === rate.id)) setRateId(null);
         setNotice(e.message);
       } else {
@@ -124,6 +131,7 @@ export default function PsychologistDetailPage() {
   if (error && !psy) return <p className="text-sm text-red-600">{error}</p>;
   if (!psy) return <p className="text-sm text-slate-500">Memuat...</p>;
   const canBook = !user || user.role === 'USER';
+  const fromPrice = fromPriceFor(psy, plus);
 
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_1.3fr]">
@@ -132,10 +140,10 @@ export default function PsychologistDetailPage() {
         {psy.title && <p className="text-sm text-slate-500">{psy.title}</p>}
         <p className="mt-2 text-sm">
           {psy.yearsExperience} tahun pengalaman
-          {psy.fromPrice !== null && (
+          {fromPrice !== null && (
             <>
               {' '}
-              · mulai <strong>{formatRupiah(psy.fromPrice)}</strong>/sesi
+              · mulai <strong>{formatRupiah(fromPrice)}</strong>/sesi
             </>
           )}
         </p>
@@ -155,14 +163,18 @@ export default function PsychologistDetailPage() {
           <h2 id="step-rate" className="font-semibold">
             1. Pilih layanan
           </h2>
-          <p className="text-xs text-slate-500">Harga sudah termasuk biaya layanan platform. Tarif ditentukan oleh psikolog.</p>
+          <p className="text-xs text-slate-500">
+            {plus
+              ? 'Sebagai anggota Ruang Pulih Plus, kamu bebas biaya admin konsultasi. Tarif ditentukan oleh psikolog dan tetap sama.'
+              : 'Harga sudah termasuk biaya admin. Tarif ditentukan oleh psikolog.'}
+          </p>
           {psy.services.map((service) => {
-            const rates = psy.rates.filter((r) => r.service === service);
-            if (!rates.length) return null;
+            const serviceRates = rates.filter((r) => r.service === service);
+            if (!serviceRates.length) return null;
             return (
               <fieldset key={service} className="space-y-2">
                 <legend className="mb-1 text-sm font-semibold text-slate-700">{SERVICE_INFO[service].label}</legend>
-                {rates.map((r) => (
+                {serviceRates.map((r) => (
                   <RateOption key={r.id} rate={r} checked={r.id === rateId} onSelect={() => chooseRate(r)} />
                 ))}
               </fieldset>
@@ -232,7 +244,7 @@ export default function PsychologistDetailPage() {
             {rate.total > 0 && (
               <p className="text-xs text-slate-500">
                 Setelah konfirmasi, slot ditahan 15 menit untuk pembayaran. Total ini tidak berubah walaupun tarif psikolog
-                diubah kemudian.
+                diubah kemudian{(rate.platformFeeWaived ?? 0) > 0 ? ' atau masa Plus-mu berakhir' : ''}.
               </p>
             )}
             {!canBook ? (

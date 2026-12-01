@@ -216,7 +216,8 @@ function RatesManager({ refreshKey }: { refreshKey: number }) {
         <li>
           Biaya layanan platform:{' '}
           <strong>{feeText ? `${feeText} per sesi berbayar` : 'saat ini tidak ada'}</strong>. Biaya ini ditetapkan Ruang Pulih,
-          ditambahkan ke tagihan klien, dan tidak mengurangi tarif Anda.
+          ditambahkan ke tagihan klien, dan tidak mengurangi tarif Anda. Klien anggota Ruang Pulih Plus tidak membayar biaya
+          ini; tarif Anda tetap sama.
         </li>
         <li>Perubahan tarif hanya berlaku untuk pemesanan baru. Pemesanan yang sudah dibuat tetap memakai tarif saat dipesan.</li>
       </ul>

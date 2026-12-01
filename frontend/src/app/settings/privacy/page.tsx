@@ -149,9 +149,9 @@ function DataRights() {
         <h2 className="font-semibold text-red-700">Hapus akun</h2>
         <p className="text-sm text-slate-600">
           Chat AI, hasil asesmen, hasil tes Temukan Dirimu, jurnal suasana hati, isi Toples Bersyukur, riwayat game
-          relaksasi, ringkasan, dan pesan sesi Anda dihapus permanen; booking mendatang dibatalkan. Catatan
-          transaksi disimpan tanpa identitas untuk kewajiban pembukuan, dan catatan klinis psikolog disimpan sesuai
-          kewajiban rekam layanan.
+          relaksasi, ringkasan, dan pesan sesi Anda dihapus permanen; booking mendatang dibatalkan dan sisa masa Ruang
+          Pulih Plus ikut berakhir. Catatan transaksi (termasuk pembayaran Plus) disimpan tanpa identitas untuk kewajiban
+          pembukuan, dan catatan klinis psikolog disimpan sesuai kewajiban rekam layanan.
         </p>
         <input
           type="password"

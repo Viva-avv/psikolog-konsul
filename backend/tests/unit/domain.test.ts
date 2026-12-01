@@ -13,7 +13,8 @@ import {
   type DocumentFacts,
 } from '../../src/modules/psychologists/verification';
 import { slotsFromPracticeHours } from '../../src/modules/psychologists/schedule.service';
-import { platformFeeFor, priceBooking, quote } from '../../src/modules/pricing/pricing';
+import { bookingQuote, platformFeeFor, priceBooking, quote } from '../../src/modules/pricing/pricing';
+import { canExtend, membership, nextPeriod } from '../../src/modules/plus/plus';
 
 describe('PHQ-9 / GAD-7 scoring', () => {
   const answersFor = (total: number, items: number) =>
@@ -227,5 +228,51 @@ describe('session pricing', () => {
     expect(fails(rate, { ...slot, endAt: new Date('2026-12-01T02:45:00Z') })).toThrow(
       expect.objectContaining({ code: 'DURATION_MISMATCH' }),
     );
+  });
+
+  it('waives only the admin fee for Ruang Pulih Plus members; the rate and free sessions are unchanged', () => {
+    const flat = { feePercentBps: 0, feeFlat: 10_000 };
+    expect(bookingQuote(150_000, flat, false)).toEqual({ sessionFee: 150_000, platformFee: 10_000, platformFeeWaived: 0, total: 160_000 });
+    expect(bookingQuote(150_000, flat, true)).toEqual({ sessionFee: 150_000, platformFee: 0, platformFeeWaived: 10_000, total: 150_000 });
+    expect(bookingQuote(0, flat, true)).toEqual({ sessionFee: 0, platformFee: 0, platformFeeWaived: 0, total: 0 });
+  });
+
+  it('says so when the total changed because a Plus membership started or ended', () => {
+    expect(priceBooking(rate, slot, fee, 250_000, true)).toMatchObject({ platformFee: 0, platformFeeWaived: 20_750, total: 250_000 });
+    expect(() => priceBooking(rate, slot, fee, 250_000, false)).toThrow(
+      expect.objectContaining({ code: 'PRICE_CHANGED', message: expect.stringMatching(/Plus kamu sudah berakhir.*270\.750/) }),
+    );
+    expect(() => priceBooking(rate, slot, fee, 270_750, true)).toThrow(
+      expect.objectContaining({ code: 'PRICE_CHANGED', message: expect.stringContaining('anggota Ruang Pulih Plus') }),
+    );
+  });
+});
+
+describe('Ruang Pulih Plus membership', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const day = (n: number) => new Date(now.getTime() + n * 86_400_000);
+
+  it('is active only inside a paid period, and periods paid ahead extend it', () => {
+    expect(membership([], now)).toEqual({ active: false, activeUntil: null });
+    expect(membership([{ startsAt: day(-31), endsAt: day(-1) }], now).active).toBe(false);
+    expect(membership([{ startsAt: day(2), endsAt: day(32) }], now).active).toBe(false);
+    expect(
+      membership(
+        [
+          { startsAt: day(10), endsAt: day(40) },
+          { startsAt: day(-20), endsAt: day(10) },
+        ],
+        now,
+      ),
+    ).toEqual({ active: true, activeUntil: day(40) });
+  });
+
+  it('starts a paid period where the current one ends, and allows paying ahead for one period only', () => {
+    expect(nextPeriod(null, now)).toEqual({ startsAt: now, endsAt: day(30) });
+    expect(nextPeriod(day(-3), now)).toEqual({ startsAt: now, endsAt: day(30) });
+    expect(nextPeriod(day(5), now)).toEqual({ startsAt: day(5), endsAt: day(35) });
+    expect(canExtend(null, now)).toBe(true);
+    expect(canExtend(day(30), now)).toBe(true);
+    expect(canExtend(day(31), now)).toBe(false);
   });
 });

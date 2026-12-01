@@ -4,6 +4,8 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import { parsedParams, validate } from '../../middleware/validate';
 import { logger } from '../../lib/logger';
 import { getTransactionStatus, midtransStatusSchema, verifySignature } from '../../lib/midtrans';
+import { isPlusOrder } from '../plus/plus';
+import { applyPlusStatus } from '../plus/plus.service';
 import { applyStatus, getOrCreateSnap, syncPayment } from './payments.service';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -18,7 +20,8 @@ paymentsRouter.post('/midtrans/notification', async (req, res) => {
     return res.status(403).json({ error: { code: 'INVALID_SIGNATURE', message: 'Invalid signature' } });
   }
   const status = (await getTransactionStatus(parsed.data.order_id)) ?? parsed.data;
-  await applyStatus(status);
+  // One notification URL serves both session payments and Ruang Pulih Plus periods.
+  await (isPlusOrder(status.order_id) ? applyPlusStatus(status) : applyStatus(status));
   return res.json({ ok: true });
 });
 

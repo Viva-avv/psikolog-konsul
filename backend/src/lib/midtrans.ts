@@ -32,6 +32,12 @@ export const midtransStatusSchema = z.object({
 });
 export type MidtransStatus = z.infer<typeof midtransStatusSchema>;
 
+export const FAILED_STATUSES = new Set(['deny', 'cancel', 'expire', 'failure']);
+
+/** Money received: settled, or a card capture that passed the fraud check. */
+export const isPaidStatus = (s: MidtransStatus) =>
+  s.transaction_status === 'settlement' || (s.transaction_status === 'capture' && (s.fraud_status ?? 'accept') === 'accept');
+
 export async function createSnapTransaction(p: {
   orderId: string;
   /** Line items; gross_amount is their sum, so they must add up to what the client was quoted. */

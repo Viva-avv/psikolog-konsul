@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { parsedParams, parsedQuery, validate } from '../../middleware/validate';
-import { noteParams, noteSchema, randomQuery } from './gratitude.schema';
+import { decorSchema, noteParams, noteSchema, randomQuery } from './gratitude.schema';
 import * as gratitude from './gratitude.service';
 
 const noteId = (res: Parameters<typeof parsedParams>[0]) => parsedParams<typeof noteParams>(res).id;
@@ -12,6 +12,10 @@ gratitudeRouter.use(authenticate, requireRole('USER'));
 
 gratitudeRouter.get('/jar', async (req, res) => {
   res.json(await gratitude.getJar(req.user!.id));
+});
+
+gratitudeRouter.put('/decor', validate({ body: decorSchema }), async (req, res) => {
+  res.json(await gratitude.saveDecor(req.user!.id, req.body));
 });
 
 gratitudeRouter.post('/notes', validate({ body: noteSchema }), async (req, res) => {

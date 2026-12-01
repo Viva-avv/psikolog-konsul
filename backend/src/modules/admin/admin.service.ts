@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { audit } from '../../lib/audit';
 import { badRequest, conflict, notFound } from '../../lib/errors';
+import { countPlusRefunds, plusReport } from '../plus/plus.service';
 
 type Page = { page: number; pageSize: number };
 const paginate = ({ page, pageSize }: Page) => ({ skip: (page - 1) * pageSize, take: pageSize });
@@ -90,9 +91,12 @@ export async function summaryReport() {
     revenueSettled: revenue._sum.amount ?? 0,
     // Part of revenueSettled that is the platform fee; the rest is owed to psychologists.
     platformFeesSettled: platformFees._sum.platformFee ?? 0,
-    pendingRefunds: refunds,
+    // Session payments plus Ruang Pulih Plus payments received for deleted accounts.
+    pendingRefunds: refunds + (await countPlusRefunds()),
     openCrisisIncidents: incidentsOpen,
     crisisIncidentsByRisk: toMap(incidentsByRisk, 'riskLevel'),
+    // Ruang Pulih Plus income is separate from session payments (revenueSettled).
+    plus: await plusReport(since),
   };
 }
 

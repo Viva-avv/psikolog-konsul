@@ -12,9 +12,9 @@ import { ServiceConsentText } from '@/components/ServiceConsentText';
 import { api, ApiError } from '@/lib/api';
 import { SERVICE_INFO } from '@/lib/labels';
 import { formatDateTime, formatTime } from '@/lib/format';
-import type { AssessmentSummary, Booking } from '@/lib/types';
+import type { AssessmentSummary, Booking, ClientBooking } from '@/lib/types';
 
-function SharePanel({ booking, onChange }: { booking: Booking; onChange: (b: Booking) => void }) {
+function SharePanel({ booking, onChange }: { booking: Booking; onChange: (b: ClientBooking) => void }) {
   const [summaries, setSummaries] = useState<AssessmentSummary[] | null>(null);
   const [shared, setShared] = useState<AssessmentSummary | null>(null);
   const [selected, setSelected] = useState('');
@@ -40,7 +40,7 @@ function SharePanel({ booking, onChange }: { booking: Booking; onChange: (b: Boo
   async function update(method: 'PUT' | 'DELETE') {
     setError(null);
     try {
-      const r = await api<{ booking: Booking }>(`/bookings/${booking.id}/summary`, {
+      const r = await api<{ booking: ClientBooking }>(`/bookings/${booking.id}/summary`, {
         method,
         body: method === 'PUT' ? { summaryId: selected } : undefined,
       });
@@ -161,12 +161,12 @@ function SessionSummaryPanel({ bookingId }: { bookingId: string }) {
 
 function BookingDetail() {
   const { id } = useParams<{ id: string }>();
-  const [booking, setBooking] = useState<Booking | null>(null);
+  const [booking, setBooking] = useState<ClientBooking | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    api<{ booking: Booking }>(`/bookings/${id}`)
+    api<{ booking: ClientBooking }>(`/bookings/${id}`)
       .then((r) => setBooking(r.booking))
       .catch((e: Error) => setError(e.message));
   }, [id]);
@@ -177,7 +177,7 @@ function BookingDetail() {
     setBusy(true);
     setError(null);
     try {
-      const r = await api<{ booking: Booking }>(`/bookings/${id}/cancel`, { method: 'POST' });
+      const r = await api<{ booking: ClientBooking }>(`/bookings/${id}/cancel`, { method: 'POST' });
       setBooking(r.booking);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Gagal membatalkan');
@@ -223,7 +223,12 @@ function BookingDetail() {
           )}
         </dl>
         <PriceBreakdown
-          amounts={{ sessionFee: booking.sessionFee, platformFee: booking.platformFee, total: booking.price }}
+          amounts={{
+            sessionFee: booking.sessionFee,
+            platformFee: booking.platformFee,
+            platformFeeWaived: booking.platformFeeWaived,
+            total: booking.price,
+          }}
           totalLabel={booking.status === 'PENDING_PAYMENT' ? 'Total yang harus dibayar' : 'Total'}
           className="mt-4 rounded-2xl bg-mint/60 p-3"
         />

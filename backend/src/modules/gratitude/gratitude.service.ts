@@ -3,13 +3,24 @@ import type { GratitudeNote } from '@prisma/client';
 import { prisma } from '../../lib/prisma';
 import { decryptJson, encryptJson } from '../../lib/crypto';
 import { audit } from '../../lib/audit';
-import { badRequest, notFound } from '../../lib/errors';
+import { AppError, badRequest, notFound } from '../../lib/errors';
 import { requireConsent } from '../consents/consents.service';
 import { CRISIS_RESOURCES, keywordCheck, recordIncident } from '../ai/crisis/detector';
 import { sanitizeInput } from '../ai/guard';
 import { rewardHabits } from '../games/rewards';
 import { localDate } from '../mood/mood.stats';
-import { JAR_BASE, JAR_TOP, type NoteInput, type PaperColor, type PaperShape } from './gratitude.schema';
+import { isPlusMember } from '../plus/plus.service';
+import {
+  effectiveDecor,
+  JAR_BASE,
+  JAR_TOP,
+  needsPlus,
+  readDecor,
+  type JarDecor,
+  type NoteInput,
+  type PaperColor,
+  type PaperShape,
+} from './gratitude.schema';
 
 /** Encrypted at rest in GratitudeNote.contentEnc. */
 interface StoredNote {
@@ -39,11 +50,16 @@ const opened = (row: GratitudeNote, s: StoredNote) => ({
   createdAt: row.createdAt,
 });
 
-/** The papers to draw: the oldest at the bottom plus the newest on top, each with its position in the jar. */
+/**
+ * The papers to draw: the oldest at the bottom plus the newest on top, each with its position in the jar, and the
+ * jar's look. Every note stays readable whether or not the user has Plus; only the decoration depends on it.
+ */
 export async function getJar(userId: string) {
-  const [total, base] = await Promise.all([
+  const [total, base, decorRow, plus] = await Promise.all([
     prisma.gratitudeNote.count({ where: { userId } }),
     prisma.gratitudeNote.findMany({ where: { userId }, orderBy: oldestFirst, take: JAR_BASE }),
+    prisma.gratitudeJarDecor.findUnique({ where: { userId } }),
+    isPlusMember(userId),
   ]);
   const recent =
     total > JAR_BASE
@@ -57,7 +73,21 @@ export async function getJar(userId: string) {
     ...base.map((row, i) => paper(row, decode(row), i)),
     ...recent.reverse().map((row, i, list) => paper(row, decode(row), total - list.length + i)),
   ];
-  return { total, notes };
+  return { total, notes, decor: effectiveDecor(readDecor(decorRow), plus), plus };
+}
+
+/** "Hias toples". Plus-only choices need an active membership; the free look can always be chosen. */
+export async function saveDecor(userId: string, decor: JarDecor) {
+  const plus = await isPlusMember(userId);
+  if (!plus && needsPlus(decor)) {
+    throw new AppError(
+      403,
+      'PLUS_REQUIRED',
+      'Pilihan berlabel Plus bisa dipakai dengan Ruang Pulih Plus. Menulis dan membaca kenangan tetap gratis.',
+    );
+  }
+  await prisma.gratitudeJarDecor.upsert({ where: { userId }, create: { userId, ...decor }, update: decor });
+  return { decor, plus };
 }
 
 export async function createNote(req: Request, userId: string, input: NoteInput) {

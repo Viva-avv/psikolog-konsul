@@ -14,12 +14,14 @@ import {
 } from '../psychologists/psychologists.schema';
 import * as verification from '../psychologists/verification.service';
 import { getFeeSettings, updateFeeSettings } from '../pricing/pricing.service';
+import { getPlusSettings, listPlusRefunds, markPlusRefunded, updatePlusPrice } from '../plus/plus.service';
 import {
   auditListQuery,
   incidentListQuery,
   incidentUpdateSchema,
   listUsersQuery,
   pageQuery,
+  plusPriceSchema,
   userStatusSchema,
 } from './admin.schema';
 import * as admin from './admin.service';
@@ -40,6 +42,14 @@ adminRouter.get('/platform-fee', async (_req, res) => {
 
 adminRouter.put('/platform-fee', validate({ body: feeSettingsSchema }), async (req, res) => {
   res.json({ fee: await updateFeeSettings(req, req.body) });
+});
+
+adminRouter.get('/plus', async (_req, res) => {
+  res.json({ plus: await getPlusSettings() });
+});
+
+adminRouter.put('/plus', validate({ body: plusPriceSchema }), async (req, res) => {
+  res.json({ plus: await updatePlusPrice(req, req.body.price) });
 });
 
 adminRouter.get('/users', validate({ query: listUsersQuery }), async (_req, res) => {
@@ -75,6 +85,15 @@ adminRouter.get('/refunds', validate({ query: pageQuery }), async (_req, res) =>
 
 adminRouter.post('/payments/:id/mark-refunded', validate({ params: idParams }), async (req, res) => {
   await admin.markRefunded(req, id(res));
+  res.status(204).end();
+});
+
+adminRouter.get('/plus-refunds', async (_req, res) => {
+  res.json({ items: await listPlusRefunds() });
+});
+
+adminRouter.post('/plus-purchases/:id/mark-refunded', validate({ params: idParams }), async (req, res) => {
+  await markPlusRefunded(req, id(res));
   res.status(204).end();
 });
 

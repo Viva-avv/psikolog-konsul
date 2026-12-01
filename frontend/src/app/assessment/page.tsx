@@ -8,6 +8,7 @@ import { CrisisPanel } from '@/components/CrisisPanel';
 import { api, ApiError } from '@/lib/api';
 import { useConsents } from '@/lib/use-consents';
 import { formatDateTime, formatFromPrice } from '@/lib/format';
+import { fromPriceFor, usePlus } from '@/lib/plus';
 import type { AssessmentSummary, CrisisInfo, Recommendation } from '@/lib/types';
 
 type QType = 'PHQ9' | 'GAD7';
@@ -116,6 +117,7 @@ function QuestionnaireForm({ onDone }: { onDone: (r: AssessmentResult) => void }
 }
 
 function SummaryForm({ canUseAi, onGrant }: { canUseAi: boolean; onGrant: () => Promise<void> }) {
+  const plus = usePlus();
   const [complaint, setComplaint] = useState('');
   const [result, setResult] = useState<SummaryResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -192,7 +194,7 @@ function SummaryForm({ canUseAi, onGrant }: { canUseAi: boolean; onGrant: () => 
                     <strong>{p.fullName}</strong> · {p.specializations.map((x) => x.name).join(', ')}
                   </span>
                   <span className="text-slate-500">
-                    {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(p.fromPrice)}
+                    {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(fromPriceFor(p, plus))}
                   </span>
                 </Link>
               </li>

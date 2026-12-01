@@ -1,4 +1,4 @@
-import type { PaperColor, PaperShape } from './types';
+import type { JarDecor, JarTheme, LidDecoration, PaperColor, PaperMotif, PaperShape } from './types';
 
 export const MAX_GRATITUDE_CHARS = 300;
 
@@ -29,6 +29,69 @@ export function randomPaper(current?: { shape: PaperShape; color: PaperColor }) 
     if (!current || next.shape !== current.shape || next.color !== current.color) return next;
   }
 }
+
+// ---------- "Hias toples" ----------
+// Must match the options in backend/src/modules/gratitude/gratitude.schema.ts. Options marked `plus` need
+// Ruang Pulih Plus; without it the jar shows the free look, and every note stays readable.
+
+export const FREE_DECOR: JarDecor = { theme: 'classic', motif: 'plain', lid: 'plain' };
+
+export interface JarThemeArt {
+  key: JarTheme;
+  label: string;
+  plus: boolean;
+  /** Gradient stops of the card around the jar. */
+  card: string;
+  /** Option chip in the "Hias toples" panel. */
+  swatch: string;
+  glass: { top: string; bottom: string; edge: string };
+  ribbon: { fill: string; edge: string };
+  lid: { fill: string; edge: string; stripe: string; rim: string };
+  /** Small evening stars behind the glass. */
+  stars: boolean;
+}
+
+export const JAR_THEMES: JarThemeArt[] = [
+  {
+    key: 'classic',
+    label: 'Klasik',
+    plus: false,
+    card: 'from-cream via-butter/70 to-blush/60',
+    swatch: 'linear-gradient(135deg, #fbf8ee, #f8ebc0 55%, #f4d3d3)',
+    glass: { top: '#eaf5f8', bottom: '#eaf5f8', edge: '#86aebd' },
+    ribbon: { fill: '#f4c4c4', edge: '#d99a9a' },
+    lid: { fill: '#b9dfaa', edge: '#5f8f53', stripe: '#8fc77f', rim: '#a9d99a' },
+    stars: false,
+  },
+  {
+    key: 'senja',
+    label: 'Langit Senja',
+    plus: true,
+    card: 'from-[#fde2c4] via-[#f6cdd6] to-[#cdc4ee]',
+    swatch: 'linear-gradient(160deg, #b9addf, #f3c3cf 55%, #fdd9b5)',
+    glass: { top: '#d6cdf3', bottom: '#ffdcc2', edge: '#a98bb3' },
+    ribbon: { fill: '#f6bf98', edge: '#cf8a5c' },
+    lid: { fill: '#d6c9f1', edge: '#6f5aa6', stripe: '#b5a3e3', rim: '#c7b8ee' },
+    stars: true,
+  },
+];
+
+export const PAPER_MOTIFS: Array<{ key: PaperMotif; label: string; plus: boolean }> = [
+  { key: 'plain', label: 'Polos', plus: false },
+  { key: 'origami', label: 'Origami', plus: true },
+];
+
+export const LID_DECORATIONS: Array<{ key: LidDecoration; label: string; plus: boolean }> = [
+  { key: 'plain', label: 'Tanpa hiasan', plus: false },
+  { key: 'ribbon', label: 'Pita', plus: true },
+];
+
+export const jarTheme = (key: JarTheme) => JAR_THEMES.find((t) => t.key === key) ?? JAR_THEMES[0];
+
+export const decorNeedsPlus = (d: JarDecor) =>
+  jarTheme(d.theme).plus ||
+  Boolean(PAPER_MOTIFS.find((m) => m.key === d.motif)?.plus) ||
+  Boolean(LID_DECORATIONS.find((l) => l.key === d.lid)?.plus);
 
 // ---------- Jar layout ----------
 // Drawn in a 200 x 240 box. Must match JAR_BASE / JAR_TOP in backend/src/modules/gratitude/gratitude.schema.ts:

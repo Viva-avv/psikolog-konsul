@@ -1,5 +1,8 @@
+'use client';
+
+import { useId } from 'react';
 import { paperColor } from '@/lib/gratitude';
-import type { PaperColor, PaperShape } from '@/lib/types';
+import type { PaperColor, PaperMotif, PaperShape } from '@/lib/types';
 
 // Folded papers drawn in a 100 x 100 box.
 const HEART =
@@ -16,22 +19,46 @@ const CREASES: Record<PaperShape, string> = {
 };
 const OUTLINES: Record<PaperShape, string> = { heart: HEART, star: STAR, leaf: LEAF, square: SQUARE };
 
+/** Diagonal lines both ways across the 100 x 100 box, `offset` units apart from the base grid. */
+const lattice = (offset: number) =>
+  Array.from({ length: 11 }, (_, i) => {
+    const o = i * 20 - 100 + offset;
+    return `M${o} 0L${o + 100} 100M${o + 100} 0L${o} 100`;
+  }).join('');
+// Origami paper print ("Hias toples", Plus): a diamond lattice with a lighter one woven between it.
+const LATTICE = lattice(0);
+const LATTICE_LIGHT = lattice(10);
+
 interface PaperArtProps {
   shape: PaperShape;
   color: PaperColor;
+  motif?: PaperMotif;
   className?: string;
 }
 
 /** One folded gratitude paper. Decorative: callers label the control around it. */
-export function PaperArt({ shape, color, className }: PaperArtProps) {
+export function PaperArt({ shape, color, motif = 'plain', className }: PaperArtProps) {
   const c = paperColor(color);
+  const clipId = `paper-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden focusable="false">
-      <path d={OUTLINES[shape]} fill={c.fill} stroke={c.edge} strokeWidth="4.5" strokeLinejoin="round" />
+      <path d={OUTLINES[shape]} fill={c.fill} />
+      {motif === 'origami' && (
+        <>
+          <clipPath id={clipId}>
+            <path d={OUTLINES[shape]} />
+          </clipPath>
+          <g clipPath={`url(#${clipId})`} fill="none">
+            <path d={LATTICE_LIGHT} stroke="#ffffff" strokeOpacity="0.75" strokeWidth="2.5" />
+            <path d={LATTICE} stroke={c.edge} strokeOpacity="0.45" strokeWidth="2" />
+          </g>
+        </>
+      )}
       <path d={CREASES[shape]} fill="none" stroke={c.fold} strokeWidth="3.5" strokeLinecap="round" />
       {shape === 'square' && (
         <path d="M62 14V32Q62 38 68 38H86Z" fill={c.fold} stroke={c.edge} strokeWidth="4" strokeLinejoin="round" />
       )}
+      <path d={OUTLINES[shape]} fill="none" stroke={c.edge} strokeWidth="4.5" strokeLinejoin="round" />
     </svg>
   );
 }

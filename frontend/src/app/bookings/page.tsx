@@ -6,14 +6,14 @@ import { RequireRole } from '@/components/RequireRole';
 import { StatusBadge } from '@/components/StatusBadge';
 import { api } from '@/lib/api';
 import { formatDateTime, formatRupiah } from '@/lib/format';
-import type { Booking, Paginated } from '@/lib/types';
+import type { ClientBooking, Paginated } from '@/lib/types';
 
 function BookingList() {
-  const [items, setItems] = useState<Booking[] | null>(null);
+  const [items, setItems] = useState<ClientBooking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Paginated<Booking>>('/bookings')
+    api<Paginated<ClientBooking>>('/bookings')
       .then((r) => setItems(r.items))
       .catch((e: Error) => setError(e.message));
   }, []);

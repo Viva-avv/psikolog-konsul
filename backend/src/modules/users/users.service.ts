@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma';
 import { forbidden, notFound } from '../../lib/errors';
+import { getMembership } from '../plus/plus.service';
 
 export async function getProfile(userId: string) {
   const user = await prisma.user.findUnique({
@@ -17,7 +18,13 @@ export async function getProfile(userId: string) {
   });
   if (!user) throw notFound('Pengguna tidak ditemukan');
   const { emailVerifiedAt, totpEnabledAt, ...rest } = user;
-  return { ...rest, emailVerified: Boolean(emailVerifiedAt), twoFactorEnabled: Boolean(totpEnabledAt) };
+  return {
+    ...rest,
+    emailVerified: Boolean(emailVerifiedAt),
+    twoFactorEnabled: Boolean(totpEnabledAt),
+    // Clients only: decides which prices to show (Plus members pay no admin fee).
+    plus: user.role === 'USER' ? await getMembership(userId) : null,
+  };
 }
 
 export async function updateProfile(userId: string, data: { fullName?: string }) {

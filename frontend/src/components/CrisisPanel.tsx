@@ -4,9 +4,11 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { formatDateTime, formatFromPrice } from '@/lib/format';
+import { fromPriceFor, usePlus } from '@/lib/plus';
 import type { CrisisInfo, Recommendation } from '@/lib/types';
 
 export function CrisisPanel({ crisis }: { crisis: CrisisInfo }) {
+  const plus = usePlus();
   const [safety, setSafety] = useState<'safe' | 'unsafe' | null>(null);
   const [available, setAvailable] = useState<Recommendation[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,7 +72,7 @@ export function CrisisPanel({ crisis }: { crisis: CrisisInfo }) {
                 className="flex justify-between rounded-lg bg-white px-3 py-2 text-sm hover:bg-red-100"
               >
                 <span>
-                  <strong>{p.fullName}</strong> · {formatFromPrice(p.fromPrice)}
+                  <strong>{p.fullName}</strong> · {formatFromPrice(fromPriceFor(p, plus))}
                 </span>
                 {p.nextSlot && <span className="text-slate-600">{formatDateTime(p.nextSlot.startAt)}</span>}
               </Link>

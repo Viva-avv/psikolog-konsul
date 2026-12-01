@@ -7,6 +7,7 @@ import { CrisisPanel } from '@/components/CrisisPanel';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { formatDateTime, formatFromPrice } from '@/lib/format';
+import { fromPriceFor, usePlus } from '@/lib/plus';
 import { useConsents } from '@/lib/use-consents';
 import type {
   BigFiveResult,
@@ -253,6 +254,7 @@ function Insight({ outcome, answers }: { outcome: SelfTestOutcome; answers?: num
 }
 
 function Recommendations({ items }: { items: Recommendation[] }) {
+  const plus = usePlus();
   return (
     <section className="card">
       <h2 className="mb-3 font-semibold">Psikolog yang bisa menemanimu</h2>
@@ -275,7 +277,7 @@ function Recommendations({ items }: { items: Recommendation[] }) {
                   <strong>{p.fullName}</strong> · {p.specializations.map((x) => x.name).join(', ')}
                 </span>
                 <span className="text-slate-500">
-                  {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(p.fromPrice)}
+                  {p.nextSlot ? formatDateTime(p.nextSlot.startAt) : 'Belum ada jadwal'} · {formatFromPrice(fromPriceFor(p, plus))}
                 </span>
               </Link>
             </li>
